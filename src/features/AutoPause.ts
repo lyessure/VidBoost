@@ -75,7 +75,6 @@ export class AutoPause implements Feature {
     private siteScope: 'all' | 'selected' = 'all';
     private siteAllow: Record<string, boolean | undefined> = {
         'youtube.com': true,
-        'bilibili.com': true
     };
     private customSites: string[] = [];
     private allowBackgroundPlayback = DEFAULT_SETTINGS.ap_allow_background;

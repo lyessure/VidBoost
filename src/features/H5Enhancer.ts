@@ -1,70 +1,52 @@
 import { InputManager } from '../lib/InputManager';
 import { VideoController } from '../lib/VideoController';
-import { OSD } from '../lib/OSD';
-import { getPlaybackRateConfigForHost, isSiteHost } from '../lib/siteProfiles';
-import { DEFAULT_SETTINGS, type Settings } from '../lib/settings-content';
 import {
-    installDouyinPlaybackRateGuardBridge,
-    pushDouyinPlaybackRateGuardConfig
-} from './douyin/playbackRateGuard';
+    getVideoTitleSelectorsForHost
+} from '../lib/siteProfiles';
+import { DEFAULT_SETTINGS, type Settings } from '../lib/settings-content';
 import type { Feature } from './Feature';
 
 type H5Config = {
-    speedStep: number;
     maxSpeed: number;
-    restoreSpeed: number;
-    seekForward: number;
-    seekRewind: number;
-    zxcControlsEnabled: boolean;
 };
+
+const SPEED_BADGE_SELECTOR = '[data-vb-speed-title-badge]';
 
 export class H5Enhancer implements Feature {
     private input = InputManager.getInstance();
     private videoCtrl = VideoController.getInstance();
-    private osd = OSD.getInstance();
     private enabled = false;
-    private douyinStickyAbove = 3;
+    private activeVideo: HTMLVideoElement | null = null;
+    private titleObserver: MutationObserver | null = null;
+    private unsubscribeVideo: (() => void) | null = null;
+    private readonly boundHandleRateChange = this.handleRateChange.bind(this);
+    private readonly boundStartTitleObserver = this.startTitleObserver.bind(this);
+    private readonly boundApplyDefaultSpeed = this.applyDefaultSpeedForVideo.bind(this);
 
-    // Config
     private config: H5Config = {
-        speedStep: 0.1,
-        maxSpeed: 16.0,
-        restoreSpeed: 1.0,
-        seekForward: 5,
-        seekRewind: 3,
-        zxcControlsEnabled: true
+        maxSpeed: 3.0
     };
 
-    // State for Number Key Accumulation
-    private plusInfo: Record<number, { time: number; value: number }> = {};
-    private readonly CLICK_THRESHOLD = 500; // ms
-
-    // State for Seek Accumulation
-    private seekAccumulator = 0;
-    private seekResetTimer: number | null = null;
-    private lastSpeed = 1.5; // Default toggle speed
     private readonly listenerIds = [
-        'h5-speed-1', 'h5-speed-2', 'h5-speed-3',
-        'h5-speed-4', 'h5-speed-5', 'h5-speed-6',
-        'h5-speed-up', 'h5-speed-down', 'h5-speed-reset',
-        'h5-fullscreen', 'h5-seek-forward', 'h5-seek-back'
+        'h5-speed-toggle'
     ];
 
     mount() {
         this.enabled = true;
-        this.installSitePlaybackBridge();
+        this.installSpeedTitleBadge();
         this.registerShortcuts();
     }
 
     unmount() {
         this.enabled = false;
         this.listenerIds.forEach(id => this.input.off(id));
-        if (this.seekResetTimer) {
-            clearTimeout(this.seekResetTimer);
-            this.seekResetTimer = null;
-        }
-        this.seekAccumulator = 0;
-        this.resetSitePlaybackBridge();
+        this.removeSpeedTitleBadge();
+        this.titleObserver?.disconnect();
+        this.titleObserver = null;
+        document.removeEventListener('DOMContentLoaded', this.boundStartTitleObserver);
+        this.unsubscribeVideo?.();
+        this.unsubscribeVideo = null;
+        this.setActiveVideo(null);
     }
 
     updateSettings(settings: unknown) {
@@ -76,221 +58,122 @@ export class H5Enhancer implements Feature {
         this.config = { ...this.config, ...newConf };
     }
 
-    private showFeedback(text: string) {
-        const v = this.videoCtrl.video;
-        this.osd.show(text, v || undefined);
+    // --- Video title speed badge ---
+
+    private installSpeedTitleBadge() {
+        this.unsubscribeVideo = this.videoCtrl.subscribe((video) => this.setActiveVideo(video));
+        this.setActiveVideo(this.videoCtrl.video);
+
+        this.startTitleObserver();
     }
 
-    private installSitePlaybackBridge() {
-        if (!isSiteHost('douyin')) return;
-        this.douyinStickyAbove = getPlaybackRateConfigForHost(window.location.host)?.stickyAbove ?? 3;
-        installDouyinPlaybackRateGuardBridge();
-        this.syncSitePlaybackGuard(1);
+    private startTitleObserver() {
+        if (!this.enabled || this.titleObserver) return;
+        if (!document.body) {
+            document.addEventListener('DOMContentLoaded', this.boundStartTitleObserver, { once: true });
+            return;
+        }
+
+        this.titleObserver = new MutationObserver(() => this.syncSpeedTitleBadge());
+        this.titleObserver.observe(document.body, { childList: true, subtree: true });
+        this.syncSpeedTitleBadge();
     }
 
-    private resetSitePlaybackBridge() {
-        if (!isSiteHost('douyin')) return;
-        pushDouyinPlaybackRateGuardConfig({ enabled: false, targetRate: 1 });
+    private setActiveVideo(video: HTMLVideoElement | null) {
+        if (this.activeVideo === video) return;
+        this.activeVideo?.removeEventListener('ratechange', this.boundHandleRateChange);
+        this.activeVideo?.removeEventListener('loadedmetadata', this.boundApplyDefaultSpeed);
+        this.activeVideo = video;
+        this.activeVideo?.addEventListener('ratechange', this.boundHandleRateChange);
+        this.activeVideo?.addEventListener('loadedmetadata', this.boundApplyDefaultSpeed);
+        if (this.activeVideo?.readyState) {
+            this.applyDefaultSpeed(this.activeVideo);
+        }
+        this.syncSpeedTitleBadge();
     }
 
-    private syncSitePlaybackGuard(rate: number) {
-        if (!isSiteHost('douyin')) return;
-        pushDouyinPlaybackRateGuardConfig({
-            enabled: rate > this.douyinStickyAbove,
-            targetRate: rate,
-            stickyAbove: this.douyinStickyAbove
-        });
+    private applyDefaultSpeedForVideo(event: Event) {
+        const video = event.currentTarget;
+        if (!(video instanceof HTMLVideoElement)) return;
+        this.applyDefaultSpeed(video);
+    }
+
+    private applyDefaultSpeed(video: HTMLVideoElement) {
+        if (!this.enabled) return;
+        try {
+            video.defaultPlaybackRate = this.config.maxSpeed;
+        } catch {
+            // Some sites reject default playback rate writes.
+        }
+        video.playbackRate = this.config.maxSpeed;
+        this.syncSpeedTitleBadge();
+    }
+
+    private handleRateChange() {
+        this.syncSpeedTitleBadge();
+    }
+
+    private removeSpeedTitleBadge() {
+        document.querySelectorAll(SPEED_BADGE_SELECTOR).forEach((badge) => badge.remove());
+    }
+
+    private syncSpeedTitleBadge() {
+        if (!this.enabled) return;
+
+        const rate = this.activeVideo?.playbackRate ?? this.videoCtrl.video?.playbackRate ?? 1;
+        const selectors = getVideoTitleSelectorsForHost();
+        if (!selectors) return;
+        const title = selectors
+            .map((selector) => document.querySelector<HTMLElement>(selector))
+            .find((element): element is HTMLElement => Boolean(element));
+        if (!title) return;
+
+        const text = `${rate.toFixed(2)}x`;
+        const badges = Array.from(document.querySelectorAll<HTMLElement>(SPEED_BADGE_SELECTOR));
+        const badge = badges.find((element) => element.parentElement === title);
+        badges
+            .filter((element) => element !== badge)
+            .forEach((element) => element.remove());
+
+        if (badge) {
+            const nextText = `倍速 ${text}`;
+            if (badge.textContent !== nextText) badge.textContent = nextText;
+            return;
+        }
+
+        const nextBadge = document.createElement('span');
+        nextBadge.dataset.vbSpeedTitleBadge = '';
+        nextBadge.textContent = `倍速 ${text}`;
+        nextBadge.style.cssText = 'display:inline-flex;align-items:center;margin-right:10px;padding:3px 8px;color:currentColor;background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:6px;font:600 12px/1 Roboto,Arial,sans-serif;opacity:.8;vertical-align:middle;white-space:nowrap';
+        title.insertBefore(nextBadge, title.firstChild);
     }
 
     private applySpeed(rate: number) {
-        this.syncSitePlaybackGuard(rate);
         this.videoCtrl.setSpeed(rate);
+        this.syncSpeedTitleBadge();
     }
 
-    private setPlaybackRatePlus(num: number) {
-        const v = this.videoCtrl.video;
-        if (!v) return false;
-
-        const now = Date.now();
-        if (!this.plusInfo[num]) {
-            this.plusInfo[num] = { time: 0, value: num };
-        }
-
-        const info = this.plusInfo[num];
-
-        if (now - info.time < this.CLICK_THRESHOLD) {
-            info.value += num;
-        } else {
-            info.value = num;
-        }
-
-        info.time = now;
-
-        // Apply Limit
-        if (info.value > this.config.maxSpeed) info.value = this.config.maxSpeed;
-
-        this.applySpeed(info.value);
-        const txt = Number.isInteger(info.value) ? `${info.value}x` : `${info.value.toFixed(1)}x`;
-        this.showFeedback(txt);
-        return true;
-    }
-
-    private handleSeek(seconds: number) {
-        // Perform seek
-        const success = this.videoCtrl.seek(seconds);
-        if (!success) return false;
-
-        // Visual accumulation
-        this.seekAccumulator += seconds;
-
-        if (this.seekResetTimer) clearTimeout(this.seekResetTimer);
-        this.seekResetTimer = window.setTimeout(() => {
-            this.seekAccumulator = 0;
-        }, 1000);
-
-        const sign = this.seekAccumulator > 0 ? '+' : '';
-        this.showFeedback(`${sign}${this.seekAccumulator}s`);
-        return true;
-    }
+    // --- Shortcut ---
 
     private registerShortcuts() {
-        // --- Number Keys (1-6) ---
-        [1, 2, 3, 4, 5, 6].forEach(num => {
-            this.input.on('keydown', `h5-speed-${num}`, (e) => {
-                if (!this.enabled) return false;
-
-                const ke = e as KeyboardEvent;
-                if (ke.ctrlKey || ke.altKey || ke.metaKey || ke.shiftKey) return false;
-
-                if (ke.key === num.toString()) {
-                    return this.setPlaybackRatePlus(num);
-                }
-                return false;
-            }, { priority: 100 });
-        });
-
-        // --- Standard Controls ---
-
-        // Speed Up (C)
-        this.input.on('keydown', 'h5-speed-up', (e) => {
+        this.input.on('keydown', 'h5-speed-toggle', (e) => {
             if (!this.enabled) return false;
 
             const ke = e as KeyboardEvent;
-            if (ke.ctrlKey || ke.altKey || ke.metaKey) return false;
-            if (!this.config.zxcControlsEnabled) return false;
+            if (ke.ctrlKey || ke.altKey || ke.metaKey || ke.shiftKey) return false;
 
-            if (ke.key.toLowerCase() === 'c') {
+            if (ke.code === 'Backquote') {
                 const v = this.videoCtrl.video;
-                if (v) {
-                    let newRate = v.playbackRate + this.config.speedStep;
-                    if (newRate > this.config.maxSpeed) newRate = this.config.maxSpeed;
+                if (!v) return false;
 
-                    // Round to 1 decimal to avoid floating point issues
-                    newRate = parseFloat(newRate.toFixed(1));
-
-                    this.applySpeed(newRate);
-                    const txt = Number.isInteger(newRate) ? `${newRate}x` : `${newRate.toFixed(1)}x`;
-                    this.showFeedback(txt);
-                    return true;
+                if (v.playbackRate === 1.0) {
+                    this.applySpeed(this.config.maxSpeed);
+                } else {
+                    this.applySpeed(1.0);
                 }
-            }
-            return false;
-        });
-
-        // Speed Down (X)
-        this.input.on('keydown', 'h5-speed-down', (e) => {
-            if (!this.enabled) return false;
-
-            const ke = e as KeyboardEvent;
-            if (ke.ctrlKey || ke.altKey || ke.metaKey) return false;
-            if (!this.config.zxcControlsEnabled) return false;
-
-            if (ke.key.toLowerCase() === 'x') {
-                const v = this.videoCtrl.video;
-                if (v) {
-                    let newRate = v.playbackRate - this.config.speedStep;
-                    if (newRate < 0.1) newRate = 0.1;
-
-                    // Round to 1 decimal
-                    newRate = parseFloat(newRate.toFixed(1));
-
-                    this.applySpeed(newRate);
-                    const txt = Number.isInteger(newRate) ? `${newRate}x` : `${newRate.toFixed(1)}x`;
-                    this.showFeedback(txt);
-                    return true;
-                }
-            }
-            return false;
-        });
-
-        // Toggle/Reset Speed (Z)
-        this.input.on('keydown', 'h5-speed-reset', (e) => {
-            if (!this.enabled) return false;
-
-            const ke = e as KeyboardEvent;
-            if (ke.ctrlKey || ke.altKey || ke.metaKey) return false;
-            if (!this.config.zxcControlsEnabled) return false;
-
-            if (ke.key.toLowerCase() === 'z') {
-                const v = this.videoCtrl.video;
-                if (v) {
-                    if (v.playbackRate === 1.0) {
-                        // Restore
-                        this.applySpeed(this.lastSpeed);
-                        const txt = Number.isInteger(this.lastSpeed) ? `${this.lastSpeed}x` : `${this.lastSpeed.toFixed(1)}x`;
-                        this.showFeedback(txt);
-                    } else {
-                        // Reset
-                        this.lastSpeed = v.playbackRate;
-                        this.applySpeed(1.0);
-                        this.showFeedback('1x');
-                    }
-                    return true;
-                }
-            }
-            return false;
-        });
-
-        // Fullscreen (Enter)
-        this.input.on('keydown', 'h5-fullscreen', (e) => {
-            if (!this.enabled) return false;
-            if ((e as KeyboardEvent).key === 'Enter') {
-                this.videoCtrl.toggleFullscreen();
                 return true;
             }
             return false;
-        });
-
-        // Low priority seek (arrows) - let YouTube handle it if focused?
-        // Actually original script handles arrow keys.
-        // But we want to avoid conflicts if Shift+Arrow means "Select text" or "Fine seek"?
-        // Original script: case 'arrowright': handled = changeTime(SEEK_STEP_FORWARD); break;
-        // It prevents default if handled.
-
-        // Seek Forward (Right Arrow)
-        this.input.on('keydown', 'h5-seek-forward', (e) => {
-            if (!this.enabled) return false;
-
-            const ke = e as KeyboardEvent;
-            if (ke.ctrlKey || ke.altKey || ke.metaKey) return false;
-
-            if (ke.key === 'ArrowRight') {
-                return this.handleSeek(this.config.seekForward);
-            }
-            return false;
-        });
-
-        // Seek Back (Left Arrow)
-        this.input.on('keydown', 'h5-seek-back', (e) => {
-            if (!this.enabled) return false;
-
-            const ke = e as KeyboardEvent;
-            if (ke.ctrlKey || ke.altKey || ke.metaKey) return false;
-
-            if (ke.key === 'ArrowLeft') {
-                return this.handleSeek(-this.config.seekRewind);
-            }
-            return false;
-        });
+        }, { priority: 100 });
     }
 }

@@ -5,9 +5,7 @@ const DISPLAY_CLASS = 'vb-stats-speed-converter';
 const DISPLAY_COLOR = '#42a5f5';
 const NAV_DELAY_MS = 180;
 const YT_ROOT_SELECTOR = '#movie_player, ytd-player, #player';
-const BB_ROOT_SELECTOR = '#bilibili-player, .bpx-player-container, .bilibili-player';
 const YT_PANEL_SELECTOR = '.html5-video-info-panel, .html5-video-info-panel-content';
-const BB_PANEL_SELECTOR = '.bpx-player-info-panel';
 
 type SpeedBinding = {
     valueEl: HTMLElement;
@@ -100,19 +98,12 @@ export class StatsSpeedConverter implements Feature {
     updateSettings(_settings: unknown) {}
 
     private isSupportedHost() {
-        return isSiteHost('youtube') || isSiteHost('bilibili');
+        return isSiteHost('youtube');
     }
 
     private resolveMainObserverTarget() {
         if (isSiteHost('youtube')) {
             return document.querySelector(YT_ROOT_SELECTOR)
-                || document.body
-                || document.documentElement
-                || null;
-        }
-
-        if (isSiteHost('bilibili')) {
-            return document.querySelector(BB_ROOT_SELECTOR)
                 || document.body
                 || document.documentElement
                 || null;
@@ -155,11 +146,7 @@ export class StatsSpeedConverter implements Feature {
         this.cleanupStaleBindings();
         if (!this.enabled) return;
 
-        const candidates = isSiteHost('youtube')
-            ? this.collectYouTubeCandidates()
-            : isSiteHost('bilibili')
-                ? this.collectBilibiliCandidates()
-                : [];
+        const candidates = isSiteHost('youtube') ? this.collectYouTubeCandidates() : [];
 
         for (const candidate of candidates) {
             let binding = this.bindings.get(candidate.valueEl);
@@ -220,8 +207,8 @@ export class StatsSpeedConverter implements Feature {
             return false;
         }
 
-        const rootSelector = isSiteHost('youtube') ? YT_ROOT_SELECTOR : BB_ROOT_SELECTOR;
-        const panelSelector = isSiteHost('youtube') ? YT_PANEL_SELECTOR : BB_PANEL_SELECTOR;
+        const rootSelector = YT_ROOT_SELECTOR;
+        const panelSelector = YT_PANEL_SELECTOR;
         if (node.matches(rootSelector) || node.querySelector(rootSelector)) {
             return true;
         }
@@ -337,37 +324,4 @@ export class StatsSpeedConverter implements Feature {
         return candidates;
     }
 
-    private collectBilibiliCandidates(): SpeedCandidate[] {
-        if (!isSiteHost('bilibili')) return [];
-
-        const candidates: SpeedCandidate[] = [];
-        const rows = document.querySelectorAll<HTMLElement>('.bpx-player-info-panel .info-line');
-
-        for (const row of rows) {
-            const titleEl = row.querySelector<HTMLElement>('.info-title');
-            const valueEl = row.querySelector<HTMLElement>('.info-data');
-            if (!titleEl || !valueEl) continue;
-
-            const label = normalizeLabel(titleEl.textContent || '');
-            const isSpeedRow = label === 'video speed:' || label === 'video speed'
-                || label === 'audio speed:' || label === 'audio speed'
-                || label === '视频速度:' || label === '视频速度'
-                || label === '音频速度:' || label === '音频速度';
-            if (!isSpeedRow) continue;
-
-            candidates.push({
-                valueEl,
-                attachDisplay: (displayEl) => {
-                    displayEl.style.marginLeft = '4px';
-                    if (displayEl.parentElement !== valueEl) {
-                        valueEl.appendChild(displayEl);
-                    } else if (valueEl.lastElementChild !== displayEl) {
-                        valueEl.appendChild(displayEl);
-                    }
-                }
-            });
-        }
-
-        return candidates;
-    }
 }

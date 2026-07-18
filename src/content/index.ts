@@ -1,14 +1,9 @@
 import { H5Enhancer } from '../features/H5Enhancer';
 import { AutoPause } from '../features/AutoPause';
-import { BilibiliFastPause } from '../features/BilibiliFastPause';
 import { YouTubeSeekBlocker } from '../features/YouTubeSeekBlocker';
 import { YouTubeFastPause } from '../features/YouTubeFastPause';
-import { BilibiliSpaceBlocker } from '../features/BilibiliSpaceBlocker';
 import { YouTubeMemberBlocker } from '../features/YouTubeMemberBlocker';
-import { BilibiliCDN } from '../features/BilibiliCDN';
 import { YouTubeOriginalAudio } from '../features/YouTubeOriginalAudio';
-import { BilibiliAutoSubtitle } from '../features/BilibiliAutoSubtitle';
-import { BilibiliAutoQuality } from '../features/BilibiliAutoQuality';
 import { YouTubeCdnStatus } from '../features/YouTubeCdnStatus';
 import { YouTubeBottomProgress } from '../features/YouTubeBottomProgress';
 import { StatsSpeedConverter } from '../features/StatsSpeedConverter';
@@ -28,7 +23,6 @@ import {
     storageLocalGet,
     storageLocalSet
 } from '../lib/webext';
-import type { BilibiliCdnSpeedTestOptions } from '../features/bilibili/bilibiliCdn.shared';
 
 let autoPauseInstance: AutoPause | null = null;
 function createLazyFeature(factory: () => Feature): Feature {
@@ -62,15 +56,10 @@ function createLazyFeature(factory: () => Feature): Feature {
 }
 
 const h5Enhancer = createLazyFeature(() => new H5Enhancer());
-const bilibiliFastPause = createLazyFeature(() => new BilibiliFastPause());
 const youtubeSeekBlocker = createLazyFeature(() => new YouTubeSeekBlocker());
 const youtubeFastPause = createLazyFeature(() => new YouTubeFastPause());
-const bilibiliSpaceBlocker = createLazyFeature(() => new BilibiliSpaceBlocker());
 const youtubeMemberBlocker = createLazyFeature(() => new YouTubeMemberBlocker());
-const bilibiliCdn = new BilibiliCDN();
 const youtubeOriginalAudio = new YouTubeOriginalAudio();
-const bilibiliAutoSubtitle = new BilibiliAutoSubtitle();
-const bilibiliAutoQuality = new BilibiliAutoQuality();
 const youtubeCdnStatus = new YouTubeCdnStatus();
 const youtubeBottomProgress = createLazyFeature(() => new YouTubeBottomProgress());
 const statsSpeedConverter = new StatsSpeedConverter();
@@ -94,19 +83,14 @@ const autoPauseFeature = {
 const features = [
     h5Enhancer,
     autoPauseFeature,
-    bilibiliFastPause,
     youtubeSeekBlocker,
     youtubeFastPause,
     youtubeOriginalAudio,
     youtubeSubtitleOverlay,
-    bilibiliSpaceBlocker,
     youtubeMemberBlocker,
-    bilibiliAutoSubtitle,
-    bilibiliCdn,
     youtubeCdnStatus,
     youtubeBottomProgress,
     statsSpeedConverter,
-    bilibiliAutoQuality
 ];
 
 const mountedState = new Array(features.length).fill(false);
@@ -147,7 +131,6 @@ function getLoopbackDebugPreset(): Partial<Settings> | null {
     const preset = document.documentElement?.dataset?.vbDebugPreset?.trim().toLowerCase();
     const basePreset: Partial<Settings> = {
         enabled: true,
-        language: 'en',
         h5_enabled: false,
         stats_speed_converter: false,
         ap_enabled: false,
@@ -404,15 +387,9 @@ function setFeatureEnabled(index: number, enabled: boolean) {
 
 function applyFromSettings(res: Partial<Settings>) {
     const settings = resolveSettings(res);
-    const globalEnabled = settings.enabled !== false;
-    if (!globalEnabled) {
-        features.forEach((_, index) => setFeatureEnabled(index, false));
-        publishDebug(settings);
-        return;
-    }
+    const globalEnabled = true;
 
     const fastPauseMasterOn = settings.fast_pause_master !== false;
-    const bndOn = settings.bnd_enabled !== false && fastPauseMasterOn;
     const ytFastPauseOn = settings.yt_fast_pause !== false && fastPauseMasterOn;
     const statsSpeedConverterOn = settings.stats_speed_converter === true;
     const ytBlockNativeOn = settings.yt_config.blockNativeSeek !== false;
@@ -421,41 +398,27 @@ function applyFromSettings(res: Partial<Settings>) {
         || settings.yt_subtitle.rememberNativeToggle === true;
     const ytCdnStatusOn = settings.yt_config.showCdnCountry === true;
     const ytBottomProgressOn = settings.yt_config.showBottomProgress === true;
-    const bbBlockSpaceOn = settings.bb_block_space !== false;
     const ytMemberBlockOn = settings.yt_member_block === true;
-    const bbSubtitleOn = settings.bb_subtitle.enabled === true;
-    const bbCdnOn = settings.bb_cdn.enabled === true;
-    const bbQualityOn = settings.bb_quality.enabled === true;
 
     h5Enhancer.updateSettings(settings);
     youtubeSeekBlocker.updateSettings(settings);
     youtubeOriginalAudio.updateSettings(settings);
     youtubeSubtitleOverlay.updateSettings(settings);
     youtubeMemberBlocker.updateSettings(settings);
-    bilibiliAutoSubtitle.updateSettings(settings);
-    bilibiliAutoQuality.updateSettings(settings);
     youtubeCdnStatus.updateSettings(settings);
     youtubeBottomProgress.updateSettings(settings);
     statsSpeedConverter.updateSettings(settings);
 
     setFeatureEnabled(0, settings.h5_enabled !== false);
     setFeatureEnabled(1, settings.ap_enabled !== false);
-    setFeatureEnabled(2, bndOn);
-    setFeatureEnabled(3, ytBlockNativeOn);
-    setFeatureEnabled(4, ytFastPauseOn);
-    setFeatureEnabled(5, ytOriginalAudioOn);
-    setFeatureEnabled(6, ytSubtitleOn);
-    setFeatureEnabled(7, bbBlockSpaceOn);
-    setFeatureEnabled(8, ytMemberBlockOn);
-    setFeatureEnabled(9, bbSubtitleOn);
-    setFeatureEnabled(10, bbCdnOn);
-    setFeatureEnabled(11, ytCdnStatusOn);
-    setFeatureEnabled(12, ytBottomProgressOn);
-    setFeatureEnabled(13, statsSpeedConverterOn);
-    setFeatureEnabled(14, bbQualityOn);
-
-    // Push CDN config update (always, so page script gets latest node)
-    bilibiliCdn.updateSettings(settings);
+    setFeatureEnabled(2, ytBlockNativeOn);
+    setFeatureEnabled(3, ytFastPauseOn);
+    setFeatureEnabled(4, ytOriginalAudioOn);
+    setFeatureEnabled(5, ytSubtitleOn);
+    setFeatureEnabled(6, ytMemberBlockOn);
+    setFeatureEnabled(7, ytCdnStatusOn);
+    setFeatureEnabled(8, ytBottomProgressOn);
+    setFeatureEnabled(9, statsSpeedConverterOn);
 
     publishDebug(settings);
 }
@@ -482,34 +445,11 @@ if (!loopbackDebugPreset) {
     });
 }
 
-// Speed test relay: popup → content script → page script → results → storage
 addRuntimeMessageListener((message, _sender, sendResponse) => {
     if (!isRecord(message)) return;
 
     if (message.type === 'VB_POPUP_FOCUS_OVERRIDE') {
         autoPauseInstance?.setPopupFocusOverride(message.active === true);
         sendResponse({ ok: true });
-    } else if (message.type === 'VB_CDN_SPEED_TEST' && Array.isArray(message.nodes)) {
-        const results: Record<string, { speed: string; error: boolean }> = {};
-        bilibiliCdn.runSpeedTest(
-            message.nodes.map((n: { id: string; host: string }) => ({ id: n.id, label: '', host: n.host })),
-            (message.options as BilibiliCdnSpeedTestOptions | undefined)
-                ?? { sampleSizeMiB: 8, timeoutSeconds: 10 },
-            (result) => {
-                results[result.nodeId] = { speed: result.speed, error: result.error };
-                void storageLocalSet({ bb_cdn_speed_results: { ...results } });
-            },
-            () => {
-                void storageLocalSet({ bb_cdn_speed_results: { ...results } });
-            }
-        );
-        sendResponse({ started: true });
-    } else if (message.type === 'VB_CDN_ABORT_SPEED_TEST') {
-        bilibiliCdn.abortSpeedTest();
-        sendResponse({ aborted: true });
-    } else if (message.type === 'VB_BB_SUBTITLE_CURRENT_UPLOADER') {
-        sendResponse({
-            uploader: bilibiliAutoSubtitle.getCurrentUploaderProfile()
-        });
     }
 });

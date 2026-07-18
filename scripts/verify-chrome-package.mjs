@@ -11,8 +11,6 @@ const manifestPath = path.join(chromeDistDir, 'manifest.json');
 const REQUIRED_FILES = [
     'assets/background.js',
     'assets/content.js',
-    'assets/bb-cdn.page.js',
-    'assets/douyin-playback-rate.page.js',
     'assets/yt-cdn-status.page.js',
     'assets/yt-member-prefilter.page.js',
     'assets/yt-subtitle-overlay.page.js',
@@ -59,26 +57,17 @@ async function main() {
         Array.isArray(entry?.js) && entry.js.includes('assets/content.js')
     );
     assert(mainContentEntry, 'Chrome content_scripts 缺少 assets/content.js');
-    assert(
-        !contentScripts.some((entry) => Array.isArray(entry?.js) && entry.js.includes('assets/content-firefox.js')),
-        'Chrome manifest 不应引用 assets/content-firefox.js'
-    );
-
     await Promise.all(REQUIRED_FILES.map((relativePath) => ensureFileExists(relativePath)));
 
     const allFiles = await collectFiles(chromeDistDir);
     const unexpectedFiles = allFiles.filter((relativePath) => {
         const normalized = relativePath.split(path.sep).join('/');
-        return normalized === '.DS_Store'
-            || normalized.endsWith('/.DS_Store')
-            || normalized === 'assets/content-firefox.js'
-            || normalized.startsWith('assets/firefox-feature-')
-            || normalized.startsWith('assets/firefox-shared-');
+        return normalized === '.DS_Store' || normalized.endsWith('/.DS_Store');
     });
 
     assert(
         unexpectedFiles.length === 0,
-        `Chrome 包仍包含 Firefox 或垃圾文件: ${unexpectedFiles.join(', ')}`
+        `Chrome 包仍包含垃圾文件: ${unexpectedFiles.join(', ')}`
     );
 
     const summary = {

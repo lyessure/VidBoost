@@ -65,10 +65,6 @@ Works on most HTML5 video sites, not just YouTube or Bilibili. The core idea is 
 
 I mainly use it for YouTube, Bilibili, and online courses, and it also works on many common HTML5 video sites.
 
-Compatibility optimization:
-
-- Douyin high-speed guard. On Douyin, playback speeds above `3x` are often reset by page logic. VidBoost tries to keep the current speed after you switch to a high speed.
-
 <p align="center">
   <img src="./assets/h5_setting.png" width="56%" alt="h5player settings screenshot" />
 </p>
@@ -283,7 +279,7 @@ Currently supported:
 ## Supported Scenarios
 
 - General HTML5 video sites, including YouTube, Bilibili, online course platforms, and most standard `<video>` player sites
-- Site-specific features: YouTube, Bilibili, Douyin
+- Site-specific features: YouTube and Bilibili
 - Additional partial fullscreen adaptations: iQIYI, Youku, Tencent Video, and more
 
 Main permissions and purposes:

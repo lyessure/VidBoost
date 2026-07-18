@@ -24,6 +24,7 @@ export type YouTubeSubtitleSelectedTrack = {
     languageCode: string | null;
     vssId: string | null;
     kind: string | null;
+    translationLanguageCode: string | null;
 };
 
 export type YouTubeSubtitlePlayerData = {

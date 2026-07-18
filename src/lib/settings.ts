@@ -12,12 +12,7 @@ import {
 } from './bilibiliQuality';
 
 export type H5Config = {
-    speedStep?: number;
     maxSpeed?: number;
-    restoreSpeed?: number;
-    seekForward?: number;
-    seekRewind?: number;
-    zxcControlsEnabled?: boolean;
     blockNumKeys?: boolean;
 };
 
@@ -94,33 +89,10 @@ export type UIState = {
 };
 
 export type BilibiliSubtitleTargetMode = 'all' | 'allowlist';
-
-export type BilibiliSubtitleConfig = {
-    enabled: boolean;
-    targetMode: BilibiliSubtitleTargetMode;
-    targets: string[];
-};
-
-export type BilibiliQualityConfig = {
-    enabled: boolean;
-    targets: string[];
-    targetQn: string;
-    defaultQn: string;
-};
-
-export type BilibiliCdnConfig = {
-    enabled: boolean;
-    node: string;
-    bangumiMode: boolean;
-};
-
-export type BilibiliCdnTestConfig = {
-    includeOverseas: boolean;
-    autoSelectBest: boolean;
-    sortBySpeed: boolean;
-    sampleSizeMiB: number;
-    timeoutSeconds: number;
-};
+export type BilibiliSubtitleConfig = { enabled: boolean; targetMode: BilibiliSubtitleTargetMode; targets: string[] };
+export type BilibiliQualityConfig = { enabled: boolean; targets: string[]; targetQn: string; defaultQn: string };
+export type BilibiliCdnConfig = { enabled: boolean; node: string; bangumiMode: boolean };
+export type BilibiliCdnTestConfig = { includeOverseas: boolean; autoSelectBest: boolean; sortBySpeed: boolean; sampleSizeMiB: number; timeoutSeconds: number };
 
 export type AutoPauseSites = {
     'youtube.com'?: boolean;
@@ -144,7 +116,6 @@ export type Settings = {
     bb_quality: BilibiliQualityConfig;
     bb_cdn: BilibiliCdnConfig;
     bb_cdn_test: BilibiliCdnTestConfig;
-    language: 'auto' | 'en' | 'zh';
     yt_config: YTConfig;
     yt_subtitle: YTSubtitleConfig;
     h5_config: H5Config;
@@ -172,7 +143,7 @@ export const CONTENT_SETTINGS_KEYS = [
     'bb_subtitle',
     'bb_quality',
     'bb_cdn',
-    'language',
+    'h5_config',
     'yt_config',
     'yt_subtitle',
     'yt_member_block'
@@ -202,6 +173,9 @@ const DEFAULT_YT_SUBTITLE_EFFECT: YTSubtitleEffect = {
     strength: 70
 };
 
+const YT_SUBTITLE_STYLE_REVISION_KEY = 'yt_subtitle_style_revision';
+const YT_SUBTITLE_STYLE_REVISION = 3;
+
 export const DEFAULT_SETTINGS: Settings = {
     enabled: true,
     h5_enabled: true,
@@ -212,26 +186,10 @@ export const DEFAULT_SETTINGS: Settings = {
     yt_fast_pause: true,
     fast_pause_master: true,
     bb_block_space: true,
-    bb_subtitle: {
-        enabled: false,
-        targetMode: 'all',
-        targets: []
-    },
-    bb_quality: {
-        enabled: false,
-        targets: [],
-        targetQn: DEFAULT_BILIBILI_TARGET_QUALITY,
-        defaultQn: DEFAULT_BILIBILI_CUSTOM_DEFAULT_QUALITY
-    },
+    bb_subtitle: { enabled: false, targetMode: 'all', targets: [] },
+    bb_quality: { enabled: false, targets: [], targetQn: DEFAULT_BILIBILI_TARGET_QUALITY, defaultQn: DEFAULT_BILIBILI_CUSTOM_DEFAULT_QUALITY },
     bb_cdn: { enabled: false, node: '', bangumiMode: false },
-    bb_cdn_test: {
-        includeOverseas: true,
-        autoSelectBest: false,
-        sortBySpeed: false,
-        sampleSizeMiB: 8,
-        timeoutSeconds: 10
-    },
-    language: 'auto',
+    bb_cdn_test: { includeOverseas: true, autoSelectBest: false, sortBySpeed: false, sampleSizeMiB: 8, timeoutSeconds: 10 },
     yt_config: {
         blockNativeSeek: true,
         alwaysUseOriginalAudio: false,
@@ -249,12 +207,12 @@ export const DEFAULT_SETTINGS: Settings = {
             anchor: 'bottom'
         },
         style: {
-            fontScale: 100,
+            fontScale: 90,
             fontWeight: 400,
             color: '#FFFFFF',
             textOpacity: 100,
             backgroundColor: '#000000',
-            backgroundOpacity: 75,
+            backgroundOpacity: 35,
             effects: [{ ...DEFAULT_YT_SUBTITLE_EFFECT }],
             borderRadius: 10,
             fontFamilyPreset: 'default',
@@ -263,12 +221,8 @@ export const DEFAULT_SETTINGS: Settings = {
         }
     },
     h5_config: {
-        speedStep: 0.1,
-        maxSpeed: 16.0,
-        restoreSpeed: 1.0,
-        seekForward: 5,
-        seekRewind: 3,
-        zxcControlsEnabled: true
+        maxSpeed: 3.0,
+        blockNumKeys: true
     },
     ui_state: { general: true, youtube: true, bilibili: true },
     ap_scope: 'all',
@@ -441,12 +395,13 @@ export function cloneYTSubtitleStyle(
     style: LegacyYTSubtitleStyle | null | undefined
 ): YTSubtitleStyle {
     const fallback = DEFAULT_SETTINGS.yt_subtitle.style;
+    const backgroundColor = normalizeHexColor(style?.backgroundColor, fallback.backgroundColor);
     return {
         fontScale: typeof style?.fontScale === 'number' ? style.fontScale : fallback.fontScale,
         fontWeight: normalizeYTSubtitleFontWeight(style?.fontWeight ?? fallback.fontWeight),
         color: normalizeHexColor(style?.color, fallback.color),
         textOpacity: typeof style?.textOpacity === 'number' ? style.textOpacity : fallback.textOpacity,
-        backgroundColor: normalizeHexColor(style?.backgroundColor, fallback.backgroundColor),
+        backgroundColor,
         backgroundOpacity: typeof style?.backgroundOpacity === 'number'
             ? style.backgroundOpacity
             : fallback.backgroundOpacity,
@@ -493,28 +448,8 @@ export function resolveSettings(source: Partial<Settings> = {}): Settings {
         yt_subtitle: cloneYTSubtitleConfig(subtitleSource),
         h5_config: { ...DEFAULT_SETTINGS.h5_config, ...(source.h5_config ?? {}) },
         ui_state: { ...DEFAULT_SETTINGS.ui_state, ...(source.ui_state ?? {}) },
-        bb_subtitle: {
-            ...DEFAULT_SETTINGS.bb_subtitle,
-            ...(source.bb_subtitle ?? {}),
-            targets: Array.isArray(source.bb_subtitle?.targets)
-                ? [...source.bb_subtitle.targets]
-                : [...DEFAULT_SETTINGS.bb_subtitle.targets]
-        },
-        bb_quality: {
-            ...DEFAULT_SETTINGS.bb_quality,
-            ...(source.bb_quality ?? {}),
-            targetQn: normalizeBilibiliQualityValue(
-                source.bb_quality?.targetQn,
-                DEFAULT_SETTINGS.bb_quality.targetQn
-            ),
-            defaultQn: normalizeBilibiliQualityValue(
-                source.bb_quality?.defaultQn,
-                DEFAULT_SETTINGS.bb_quality.defaultQn
-            ),
-            targets: Array.isArray(source.bb_quality?.targets)
-                ? [...source.bb_quality.targets]
-                : [...DEFAULT_SETTINGS.bb_quality.targets]
-        },
+        bb_subtitle: { ...DEFAULT_SETTINGS.bb_subtitle, ...(source.bb_subtitle ?? {}), targets: Array.isArray(source.bb_subtitle?.targets) ? [...source.bb_subtitle.targets] : [] },
+        bb_quality: { ...DEFAULT_SETTINGS.bb_quality, ...(source.bb_quality ?? {}), targetQn: normalizeBilibiliQualityValue(source.bb_quality?.targetQn, DEFAULT_SETTINGS.bb_quality.targetQn), defaultQn: normalizeBilibiliQualityValue(source.bb_quality?.defaultQn, DEFAULT_SETTINGS.bb_quality.defaultQn), targets: Array.isArray(source.bb_quality?.targets) ? [...source.bb_quality.targets] : [] },
         bb_cdn: { ...DEFAULT_SETTINGS.bb_cdn, ...(source.bb_cdn ?? {}) },
         bb_cdn_test: { ...DEFAULT_SETTINGS.bb_cdn_test, ...(source.bb_cdn_test ?? {}) },
         ap_sites: { ...DEFAULT_SETTINGS.ap_sites, ...(source.ap_sites ?? {}) },
@@ -539,7 +474,27 @@ export function getSettings<K extends SettingsKey>(keys: K[]): Promise<Pick<Sett
         return Promise.resolve(out);
     }
 
-    return storageLocalGet<Record<string, unknown>>(keys).then((res) => {
+    const storageKeys = keys.includes('yt_subtitle' as K)
+        ? [...keys, YT_SUBTITLE_STYLE_REVISION_KEY]
+        : keys;
+
+    return storageLocalGet<Record<string, unknown>>(storageKeys).then((res) => {
+        if (keys.includes('yt_subtitle' as K) && res[YT_SUBTITLE_STYLE_REVISION_KEY] !== YT_SUBTITLE_STYLE_REVISION) {
+            const subtitle = cloneYTSubtitleConfig(res.yt_subtitle as Partial<YTSubtitleConfig> | undefined);
+            const updatedSubtitle: YTSubtitleConfig = {
+                ...subtitle,
+                style: {
+                    ...subtitle.style,
+                    fontScale: DEFAULT_SETTINGS.yt_subtitle.style.fontScale,
+                    backgroundOpacity: DEFAULT_SETTINGS.yt_subtitle.style.backgroundOpacity
+                }
+            };
+            res.yt_subtitle = updatedSubtitle;
+            void storageLocalSet({
+                yt_subtitle: updatedSubtitle,
+                [YT_SUBTITLE_STYLE_REVISION_KEY]: YT_SUBTITLE_STYLE_REVISION
+            });
+        }
         const out = {} as Pick<Settings, K>;
         keys.forEach((k) => {
             const value = res[k] as Settings[K] | undefined;

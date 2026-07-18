@@ -2,10 +2,9 @@
   import { onMount, onDestroy } from "svelte";
   import { fade, fly, slide } from "svelte/transition";
   import { quintOut } from "svelte/easing";
-  import { i18n, type I18nKey, type I18nLang } from "../lib/i18n";
+  import { i18n, type I18nKey } from "../lib/i18n";
   import H5Settings from "./H5Settings.svelte";
   import AutoPauseSettings from "./AutoPauseSettings.svelte";
-  import CdnSettings from "./CdnSettings.svelte";
   import {
     cloneYTSubtitleConfig,
     getSettings,
@@ -20,9 +19,7 @@
     type YTSubtitleStyle,
     type YTMemberBlockMode,
   } from "../lib/settings";
-  import {
-    BILIBILI_QUALITY_OPTIONS,
-  } from "../lib/bilibiliQuality";
+  import { BILIBILI_QUALITY_OPTIONS } from "../lib/bilibiliQuality";
   import SectionCard from "../components/SectionCard.svelte";
   import ToggleItem from "../components/ToggleItem.svelte";
   import AccordionItem from "../components/AccordionItem.svelte";
@@ -58,7 +55,7 @@
   // -- State --
   let loaded = false;
 
-  let globalEnabled = DEFAULT_SETTINGS.enabled;
+  const globalEnabled = true;
   let h5Enabled = DEFAULT_SETTINGS.h5_enabled;
   let statsSpeedConverter = DEFAULT_SETTINGS.stats_speed_converter;
   let autoPauseEnabled = DEFAULT_SETTINGS.ap_enabled;
@@ -836,9 +833,6 @@
   let fastPauseMaster = DEFAULT_SETTINGS.fast_pause_master; // Master Switch (visual only, derived or controls both)
   let fastPauseOpen = false; // Inline accordion state
 
-  // Settings
-  let language: I18nLang = "auto";
-
   // Navigation
   let currentView = "main";
 
@@ -849,13 +843,12 @@
     bilibili: DEFAULT_SETTINGS.ui_state.bilibili ?? true,
   };
 
-  let showLangMenu = false;
   const SAVE_DEBOUNCE_MS = 180;
   let saveTimer: number | null = null;
   let pendingSettings: Partial<Settings> | null = null;
 
   // Helper
-  $: t = (key: I18nKey) => i18n(key, language);
+  $: t = (key: I18nKey) => i18n(key);
   $: ytSubtitleStyleDisabled = !globalEnabled || !ytSubtitleEnabled;
   $: ytSubtitleRememberEnabled =
     ytSubtitleConfig.rememberNativeToggle === true;
@@ -1254,7 +1247,6 @@
   onMount(() => {
     void notifyPopupFocusOverride(true);
     getSettings([...POPUP_SETTINGS_KEYS]).then((res) => {
-      globalEnabled = res.enabled;
       h5Enabled = res.h5_enabled;
       statsSpeedConverter = res.stats_speed_converter;
       autoPauseEnabled = res.ap_enabled;
@@ -1302,8 +1294,6 @@
         bbCdnTestSampleSizeMiB = speedTestOptions.sampleSizeMiB;
         bbCdnTestTimeoutSeconds = speedTestOptions.timeoutSeconds;
       }
-
-      language = res.language || DEFAULT_SETTINGS.language;
 
       if (res.ui_state) {
         sectionOpen = { ...sectionOpen, ...res.ui_state };
@@ -1386,7 +1376,6 @@
           defaultQn: bbQualityDefaultQn,
         },
         bb_block_space: bbBlockSpace,
-        language: language,
         yt_config: {
           blockNativeSeek: ytBlockNative,
           alwaysUseOriginalAudio: ytAlwaysUseOriginalAudio,
@@ -1502,23 +1491,6 @@
             </h1>
           </div>
 
-          <!-- Master Switch -->
-          <button
-            class="group relative inline-flex h-8 w-14 items-center rounded-full transition-all duration-300 focus:outline-none cursor-pointer border border-black/5 dark:border-white/20 shadow-lg backdrop-blur-md {globalEnabled
-              ? 'bg-emerald-500'
-              : 'bg-black/5 dark:bg-white/10'}"
-            style={globalEnabled
-              ? "background: rgba(16, 185, 129, 0.8); box-shadow: 0 0 15px rgba(16, 185, 129, 0.4);"
-              : ""}
-            on:click={() => (globalEnabled = !globalEnabled)}
-            title="Master Switch"
-          >
-            <div
-              class="inline-block h-6 w-6 transform rounded-full bg-white shadow-md ring-0 transition duration-300 ease-in-out"
-              class:translate-x-7={globalEnabled}
-              class:translate-x-1={!globalEnabled}
-            />
-          </button>
         </div>
       </header>
 
@@ -1656,6 +1628,7 @@
               >
             </div>
             <div slot="content" class="space-y-1">
+              {#if false}
               <!-- Bilibili -->
               <ToggleItem
                 title="Bilibili"
@@ -1687,6 +1660,7 @@
                   </svg>
                 </div>
               </ToggleItem>
+              {/if}
               <!-- YouTube -->
               <ToggleItem
                 title="YouTube"
@@ -2696,6 +2670,7 @@
           </AccordionItem>
         </SectionCard>
 
+        {#if false}
         <!-- SECTION: BILIBILI -->
         <SectionCard
           title="Bilibili"
@@ -3176,6 +3151,7 @@
             </div></AccordionItem
           >
         </SectionCard>
+        {/if}
       </div>
 
       <!-- Footer -->
@@ -3229,85 +3205,6 @@
           </a>
         </div>
 
-        <!-- Right-aligned Compact Language Selector (Custom Glass Dropdown) -->
-        <div class="absolute right-6 flex items-center">
-          <div class="relative">
-            <button
-              class="flex items-center justify-center w-7 h-7 rounded-full bg-white/40 dark:bg-white/5 border border-white/40 dark:border-white/10 shadow-sm hover:bg-white/60 dark:hover:bg-white/10 transition-colors cursor-pointer outline-none"
-              on:click|stopPropagation={() => (showLangMenu = !showLangMenu)}
-              title={t("language")}
-            >
-              <!-- Translate Icon (A/文) - Universal -->
-              <svg
-                class="w-4 h-4 text-gray-500 dark:text-white/60"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M3 5h12M9 3v2m1.048 9.5A18.022 18.022 0 016.412 9m6.088 9h7M11 21l5-10 5 10M12.751 5C11.783 10.77 8.07 15.61 3 18.129"
-                />
-              </svg>
-            </button>
-
-            {#if showLangMenu}
-              <!-- Enhanced Glass Dropdown: centered, native glass-card style -->
-              <!-- Use p-1 and gap-0.5 for a clean, pill-based list -->
-              <div
-                class="absolute bottom-full left-1/2 -translate-x-1/2 mb-1 p-1 gap-1 rounded-xl glass-card flex flex-col z-50 origin-bottom"
-                transition:slide|local={{ duration: 250 }}
-              >
-                <button
-                  class="text-[12px] py-1 px-2 text-center rounded-md transition-colors whitespace-nowrap {language ===
-                  'auto'
-                    ? 'text-blue-600 dark:text-blue-400 font-semibold bg-blue-500/5 dark:bg-blue-400/10'
-                    : 'text-gray-600 dark:text-white/70 hover:bg-black/5 dark:hover:bg-white/10'}"
-                  on:click={() => {
-                    language = "auto";
-                    showLangMenu = false;
-                  }}
-                >
-                  <span class="relative z-10">{t("lang_auto")}</span>
-                </button>
-                <button
-                  class="text-[12px] py-1 px-2 text-center rounded-md transition-colors whitespace-nowrap {language ===
-                  'en'
-                    ? 'text-blue-600 dark:text-blue-400 font-semibold bg-blue-500/5 dark:bg-blue-400/10'
-                    : 'text-gray-600 dark:text-white/70 hover:bg-black/5 dark:hover:bg-white/10'}"
-                  on:click={() => {
-                    language = "en";
-                    showLangMenu = false;
-                  }}
-                >
-                  <span class="relative z-10">{t("lang_en")}</span>
-                </button>
-                <button
-                  class="text-[12px] py-1 px-2 text-center rounded-md transition-colors whitespace-nowrap {language ===
-                  'zh'
-                    ? 'text-blue-600 dark:text-blue-400 font-semibold bg-blue-500/5 dark:bg-blue-400/10'
-                    : 'text-gray-600 dark:text-white/70 hover:bg-black/5 dark:hover:bg-white/10'}"
-                  on:click={() => {
-                    language = "zh";
-                    showLangMenu = false;
-                  }}
-                >
-                  <span class="relative z-10">{t("lang_zh")}</span>
-                </button>
-              </div>
-
-              <!-- Backdrop to close menu -->
-              <button
-                type="button"
-                class="fixed inset-0 z-40 cursor-default bg-transparent border-0 p-0 m-0"
-                aria-label={t("close_language_menu")}
-                on:click={() => (showLangMenu = false)}
-              ></button>
-            {/if}
-          </div>
-        </div>
       </footer>
     </div>
   {:else if currentView === "h5-settings"}
@@ -3316,7 +3213,7 @@
       in:fly={{ x: 20, duration: 400, opacity: 0, easing: quintOut }}
       out:fly={{ x: 20, duration: 300, opacity: 0, easing: quintOut }}
     >
-      <H5Settings on:back={() => (currentView = "main")} {language} />
+      <H5Settings on:back={() => (currentView = "main")} />
     </div>
   {:else if currentView === "ap-settings"}
     <div
@@ -3324,31 +3221,7 @@
       in:fly={{ x: 20, duration: 400, opacity: 0, easing: quintOut }}
       out:fly={{ x: 20, duration: 300, opacity: 0, easing: quintOut }}
     >
-      <AutoPauseSettings on:back={() => (currentView = "main")} {language} />
-    </div>
-  {:else if currentView === "bb-cdn-settings"}
-    <div
-      class="absolute inset-0 flex flex-col z-20"
-      in:fly={{ x: 20, duration: 400, opacity: 0, easing: quintOut }}
-      out:fly={{ x: 20, duration: 300, opacity: 0, easing: quintOut }}
-    >
-      <CdnSettings
-        on:back={() => (currentView = "main")}
-        on:update={handleBilibiliCdnNodeUpdate}
-        on:speedtest={startBilibiliSpeedTest}
-        on:abortspeedtest={abortBilibiliSpeedTest}
-        {language}
-        {globalEnabled}
-        {bbCdnEnabled}
-        {bbCdnNode}
-        {bbCdnTesting}
-        {bbCdnSpeedResults}
-        bind:speedTestIncludeOverseas={bbCdnTestIncludeOverseas}
-        bind:speedTestAutoSelectBest={bbCdnTestAutoSelectBest}
-        bind:speedTestSortBySpeed={bbCdnTestSortBySpeed}
-        bind:speedTestSampleSizeMiB={bbCdnTestSampleSizeMiB}
-        bind:speedTestTimeoutSeconds={bbCdnTestTimeoutSeconds}
-      />
+      <AutoPauseSettings on:back={() => (currentView = "main")} />
     </div>
   {/if}
 </main>

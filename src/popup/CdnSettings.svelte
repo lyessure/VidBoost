@@ -1,6 +1,6 @@
 <script lang="ts">
     import { createEventDispatcher } from "svelte";
-    import { i18n, type I18nKey, type I18nLang } from "../lib/i18n";
+    import { i18n, type I18nKey } from "../lib/i18n";
     import { CDN_NODES, type CdnNode } from "../lib/bilibiliCdnData";
     import {
         BB_CDN_SPEED_TEST_SAMPLE_SIZE_MAX_MIB,
@@ -9,7 +9,6 @@
         BB_CDN_SPEED_TEST_TIMEOUT_MIN_SECONDS,
     } from "../features/bilibili/bilibiliCdn.shared";
 
-    export let language: I18nLang = "auto";
     export let globalEnabled: boolean = true;
     export let bbCdnEnabled: boolean = false;
     export let bbCdnNode: string = "";
@@ -30,7 +29,7 @@
     let showSpeedTestSettings = false;
     let orderedNodes: CdnNode[] = CDN_NODES;
 
-    $: t = (key: I18nKey) => i18n(key, language);
+    $: t = (key: I18nKey) => i18n(key);
     $: {
         const results = bbCdnSpeedResults;
         orderedNodes = speedTestSortBySpeed

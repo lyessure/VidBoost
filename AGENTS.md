@@ -17,3 +17,8 @@ Recent history follows Conventional Commit prefixes with concise Chinese summari
 
 ## Security & Configuration Tips
 Do not commit secrets, local browser data, or generated release artifacts. Review `public/manifest.json` carefully when changing permissions or host access. Prefer the checked-in scripts under `scripts/` over ad hoc packaging commands so Chrome and Firefox release steps stay reproducible.
+
+## YouTube Subtitle Upstream Reference
+For failures caused by YouTube player, caption-track, timedtext, or subtitle-parser/rendering changes, first compare the relevant implementation, recent commits, and tests in https://github.com/tunecc/VidBoost.
+
+Do not directly merge or overwrite local subtitle code from upstream. This repository has local-only behavior that must be retained and revalidated when applying an upstream fix: automatic translation through `translationLanguage` / `tlang`, and retry/race protection during subtitle loading. Treat upstream as the reference for the core subtitle pipeline; adapt its changes deliberately to the local extensions and verify both normal captions and automatic translation afterward.

@@ -1,6 +1,6 @@
 {
     "manifest_version": 3,
-    "name": "VidBoost",
+    "name": "VidBoost油管特调版",
     "version": "1.8.4",
     "description": "Unlock the full potential of web videos with VidBoost.",
     "permissions": [
@@ -32,26 +32,6 @@
                 "assets/content.js"
             ],
             "run_at": "document_start"
-        },
-        {
-            "matches": [
-                "*://*.bilibili.com/*"
-            ],
-            "js": [
-                "assets/bb-cdn.page.js"
-            ],
-            "run_at": "document_start",
-            "world": "MAIN"
-        },
-        {
-            "matches": [
-                "*://*.douyin.com/*"
-            ],
-            "js": [
-                "assets/douyin-playback-rate.page.js"
-            ],
-            "run_at": "document_start",
-            "world": "MAIN"
         }
     ],
     "web_accessible_resources": [

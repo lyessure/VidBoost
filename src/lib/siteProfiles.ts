@@ -1,28 +1,28 @@
 import { normalizeDomain } from './domain';
 
-export type SiteKey = 'youtube' | 'bilibili' | 'iqiyi' | 'youku' | 'qq' | 'douyin';
+export type SiteKey = 'youtube' | 'iqiyi' | 'youku' | 'qq';
 
 type FastPauseConfig = {
     videoAreaSelectors: string[];
     controlSelectors: string[];
 };
 
-type PlaybackRateConfig = {
-    stickyAbove: number;
-};
-
 type SiteProfile = {
     domains: string[];
     fullscreenSelector?: string;
+    videoTitleSelectors?: string[];
     autoPauseContainerSelectors?: string[];
     fastPause?: FastPauseConfig;
-    playbackRate?: PlaybackRateConfig;
 };
 
 const SITE_PROFILES: Record<SiteKey, SiteProfile> = {
     youtube: {
         domains: ['youtube.com', 'youtu.be'],
         fullscreenSelector: '.ytp-fullscreen-button',
+        videoTitleSelectors: [
+            'ytd-watch-metadata h1',
+            '#title h1'
+        ],
         autoPauseContainerSelectors: ['#movie_player'],
         fastPause: {
             videoAreaSelectors: ['#movie_player', '.html5-video-container'],
@@ -62,44 +62,20 @@ const SITE_PROFILES: Record<SiteKey, SiteProfile> = {
             ]
         }
     },
-    bilibili: {
-        domains: ['bilibili.com'],
-        fullscreenSelector: '.bpx-player-ctrl-full, .squirtle-video-fullscreen',
-        autoPauseContainerSelectors: ['#bilibili-player', '.bpx-player-container', '.bilibili-player'],
-        fastPause: {
-            videoAreaSelectors: ['.bpx-player-video-wrap'],
-            controlSelectors: [
-                '.bpx-player-control-wrap',
-                '.bpx-player-control-bottom',
-                '.bpx-player-control-top',
-                '.bpx-player-sending-area',
-                '.bpx-player-video-btn',
-                '.bpx-player-dm-input',
-                '.bpx-player-tooltip',
-                '.bpx-player-context-menu',
-                '.bpx-player-ending-panel',
-                '.bpx-player-popup',
-                '.bpx-player-cmd-dm-wrap'
-            ]
-        }
-    },
     iqiyi: {
         domains: ['iqiyi.com'],
-        fullscreenSelector: '.iqp-btn-fullscreen'
+        fullscreenSelector: '.iqp-btn-fullscreen',
+        videoTitleSelectors: ['.title-wrap .title', '.iqp-title']
     },
     youku: {
         domains: ['youku.com'],
-        fullscreenSelector: '.control-fullscreen-icon'
+        fullscreenSelector: '.control-fullscreen-icon',
+        videoTitleSelectors: ['.video-title', '.title-wrap .title']
     },
     qq: {
         domains: ['qq.com'],
-        fullscreenSelector: 'txpdiv[data-report="window-fullscreen"]'
-    },
-    douyin: {
-        domains: ['douyin.com'],
-        playbackRate: {
-            stickyAbove: 3
-        }
+        fullscreenSelector: 'txpdiv[data-report="window-fullscreen"]',
+        videoTitleSelectors: ['.video-title', '.txp_title']
     }
 };
 
@@ -170,7 +146,7 @@ export function getAutoPauseContainerSelectorsForHost(host: string = getCurrentH
     return selectors ? [...selectors] : null;
 }
 
-export function getPlaybackRateConfigForHost(host: string = getCurrentHost()): PlaybackRateConfig | null {
-    const playbackRate = findProfileByHost(host)?.playbackRate;
-    return playbackRate ? { ...playbackRate } : null;
+export function getVideoTitleSelectorsForHost(host: string = getCurrentHost()): string[] | null {
+    const selectors = findProfileByHost(host)?.videoTitleSelectors;
+    return selectors ? [...selectors] : null;
 }

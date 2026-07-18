@@ -139,11 +139,15 @@ function findStringValue(
     return null;
 }
 
-function extractSelectedTrack(value: unknown): YouTubeSubtitleSelectedTrack {
+function extractSelectedTrack(
+    value: unknown,
+    translationLanguage: unknown
+): YouTubeSubtitleSelectedTrack {
     return {
         languageCode: findStringValue(value, ['languageCode', 'lang']),
         vssId: findStringValue(value, ['vssId', 'vss_id']),
-        kind: findStringValue(value, ['kind'])
+        kind: findStringValue(value, ['kind']),
+        translationLanguageCode: findStringValue(translationLanguage, ['languageCode', 'lang'])
     };
 }
 
@@ -206,7 +210,10 @@ function getPlayerData(expectedVideoId: string | null): YouTubeSubtitlePlayerDat
         device: window.ytcfg?.get?.('DEVICE') ?? null,
         cver: player.getWebPlayerContextConfig?.()?.innertubeContextClientVersion ?? null,
         playerState: player.getPlayerState?.() ?? -1,
-        selectedTrack: extractSelectedTrack(player.getOption?.('captions', 'track')),
+        selectedTrack: extractSelectedTrack(
+            player.getOption?.('captions', 'track'),
+            player.getOption?.('captions', 'translationLanguage')
+        ),
         cachedTimedtextUrl: timedtextUrlCache.get(videoId) ?? null
     };
 }

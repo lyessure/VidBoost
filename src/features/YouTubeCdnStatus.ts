@@ -1,6 +1,5 @@
 import type { Feature } from './Feature';
 import { isSiteHost } from '../lib/siteProfiles';
-import type { I18nLang } from '../lib/i18n';
 import type { Settings, YTConfig } from '../lib/settings';
 import {
     ensureYouTubeCdnStatusScriptInjected,
@@ -144,7 +143,6 @@ function isLoopbackDebugYouTubePage() {
 export class YouTubeCdnStatus implements Feature {
     private enabled = false;
     private config: YTConfig = {};
-    private language: I18nLang = 'auto';
     private syncTimer: number | null = null;
     private routePollTimer: number | null = null;
     private widgetRefreshTimer: number | null = null;
@@ -375,10 +373,6 @@ export class YouTubeCdnStatus implements Feature {
 
         if (record.yt_config) {
             this.config = { ...record.yt_config };
-        }
-
-        if (typeof record.language === 'string') {
-            this.language = record.language;
         }
 
         if (this.enabled) {
@@ -639,22 +633,15 @@ export class YouTubeCdnStatus implements Feature {
     }
 
     private resolveLocale() {
-        if (this.language === 'zh') return 'zh-CN';
-        if (this.language === 'en') return 'en';
-
-        const browserLocale = navigator.language || 'en';
-        return browserLocale.toLowerCase().startsWith('zh') ? 'zh-CN' : 'en';
+        return 'zh-CN';
     }
 
     private getLocalizedCountryName(code: string) {
-        const locale = this.resolveLocale();
-        const shortNames = locale.startsWith('zh') ? ZH_SHORT_NAMES : EN_SHORT_NAMES;
-
         try {
-            let displayNames = this.displayNames.get(locale);
+            let displayNames = this.displayNames.get('zh-CN');
             if (!displayNames) {
-                displayNames = new Intl.DisplayNames([locale], { type: 'region' });
-                this.displayNames.set(locale, displayNames);
+                displayNames = new Intl.DisplayNames(['zh-CN'], { type: 'region' });
+                this.displayNames.set('zh-CN', displayNames);
             }
             const localized = displayNames.of(code);
             if (typeof localized === 'string' && localized.trim()) {
@@ -664,15 +651,12 @@ export class YouTubeCdnStatus implements Feature {
             // ignore Intl lookup failures
         }
 
-        return shortNames[code] || code;
+        return ZH_SHORT_NAMES[code] || code;
     }
 
     private getCompactCountryLabel(code: string) {
-        const locale = this.resolveLocale();
-        const shortNames = locale.startsWith('zh') ? ZH_SHORT_NAMES : EN_SHORT_NAMES;
         const localized = this.getLocalizedCountryName(code);
-        const maxLength = locale.startsWith('zh') ? 8 : 18;
-        return localized.length <= maxLength ? localized : (shortNames[code] || code);
+        return localized.length <= 8 ? localized : (ZH_SHORT_NAMES[code] || code);
     }
 
     private hostFromUrl(url: string) {

@@ -1,6 +1,5 @@
 import type { Feature } from './Feature';
 import { isSiteHost } from '../lib/siteProfiles';
-import { i18n, type I18nLang } from '../lib/i18n';
 import {
     cloneYTSubtitleConfig,
     DEFAULT_SETTINGS,
@@ -77,6 +76,7 @@ const ROUTE_POLL_MS = 400;
 const TRACK_POLL_MS = 1200;
 const FETCH_RETRY_DELAY_MS = 250;
 const FETCH_RETRY_ATTEMPTS = 6;
+const FALLBACK_NOTICE_FAILURE_THRESHOLD = 3;
 const DRAG_HANDLE_HIDE_DELAY_MS = 300;
 const MIN_POSITION_PERCENT = 4;
 const MAX_POSITION_PERCENT = 72;
@@ -274,8 +274,20 @@ function isHttpStatusError(error: unknown, status: number) {
     return error instanceof Error && error.message === `http:${status}`;
 }
 
-function buildTrackKey(videoId: string, track: YouTubeSubtitleCaptionTrack) {
-    return `${videoId}:${track.languageCode}:${track.kind ?? ''}:${track.vssId}`;
+function resolveTranslationLanguageCode(playerData: YouTubeSubtitlePlayerData) {
+    const configured = playerData.selectedTrack.translationLanguageCode?.trim();
+    if (configured) return configured;
+
+    if (!playerData.cachedTimedtextUrl) return null;
+    try {
+        return new URL(playerData.cachedTimedtextUrl).searchParams.get('tlang')?.trim() || null;
+    } catch {
+        return null;
+    }
+}
+
+function buildTrackKey(videoId: string, track: YouTubeSubtitleCaptionTrack, playerData: YouTubeSubtitlePlayerData) {
+    return `${videoId}:${track.languageCode}:${track.kind ?? ''}:${track.vssId}:${resolveTranslationLanguageCode(playerData) ?? ''}`;
 }
 
 function extractPotToken(
@@ -369,6 +381,11 @@ function buildSubtitleUrl(
         url.searchParams.set('potc', potToken.potc);
     }
 
+    const translationLanguageCode = resolveTranslationLanguageCode(playerData);
+    if (translationLanguageCode) {
+        url.searchParams.set('tlang', translationLanguageCode);
+    }
+
     return url.toString();
 }
 
@@ -429,7 +446,6 @@ async function fetchTimedTextEvents(url: string, signal: AbortSignal) {
 export class YouTubeSubtitleOverlay implements Feature {
     private enabled = false;
     private config: YTSubtitleConfig = cloneYTSubtitleConfig(DEFAULT_SETTINGS.yt_subtitle);
-    private language: I18nLang = DEFAULT_SETTINGS.language;
 
     private readonly videoCtrl = VideoController.getInstance();
     private readonly osd = OSD.getInstance();
@@ -445,6 +461,9 @@ export class YouTubeSubtitleOverlay implements Feature {
     private currentTrackKey = '';
     private currentFragments: SubtitleFragment[] = [];
     private currentIndex = -1;
+    private subtitleUnavailableVideoId = '';
+    private loadFailureVideoId = '';
+    private consecutiveLoadFailures = 0;
     private routeKey = '';
     private lastFallbackNoticeKey = '';
     private lastNativeToggleRestoreKey = '';
@@ -477,6 +496,7 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.abortPendingLoad();
         this.stopRenderer();
         this.clearSubtitleState();
+        this.subtitleUnavailableVideoId = '';
         this.renderSubtitleText('');
         this.showNativeSubtitles();
         this.lastNativeToggleRestoreKey = '';
@@ -669,10 +689,6 @@ export class YouTubeSubtitleOverlay implements Feature {
             this.config = cloneYTSubtitleConfig(record.yt_subtitle);
         }
 
-        if (typeof record.language === 'string') {
-            this.language = record.language;
-        }
-
         this.applyOverlayStyles();
         this.applyOverlayPosition();
 
@@ -708,6 +724,10 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.rebindVideo(this.videoCtrl.video);
         this.bindNativeSubtitleButtonObserver();
 
+        if (this.subtitleUnavailableVideoId === this.getCurrentUrlVideoId()) {
+            return;
+        }
+
         void this.restoreNativeToggleForCurrentPage();
 
         if (!this.shouldRenderOverlay()) {
@@ -738,6 +758,7 @@ export class YouTubeSubtitleOverlay implements Feature {
     private async loadSubtitlesForCurrentPage(preloadedData?: YouTubeSubtitlePlayerData) {
         const expectedVideoId = this.getCurrentUrlVideoId();
         if (!expectedVideoId || !this.enabled || !this.isSupportedPage()) return;
+        if (this.subtitleUnavailableVideoId === expectedVideoId) return;
         if (!this.shouldRenderOverlay()) return;
 
         if (this.shouldPauseForNativeToggleOff()) {
@@ -763,7 +784,15 @@ export class YouTubeSubtitleOverlay implements Feature {
                 playerData = await this.requestPlayerDataWithRetries(expectedVideoId, abortController.signal);
             }
 
-            if (!playerData || !this.isLoadActive(loadId, abortController)) {
+            if (!this.isLoadActive(loadId, abortController)) {
+                return;
+            }
+            if (!playerData) {
+                this.scheduleSync(FETCH_RETRY_DELAY_MS);
+                return;
+            }
+            if (playerData.captionTracks.length === 0) {
+                this.markSubtitleUnavailable(expectedVideoId);
                 return;
             }
 
@@ -775,6 +804,9 @@ export class YouTubeSubtitleOverlay implements Feature {
                 && (!this.shouldFollowNativeToggle() || nativeToggleOn)
             ) {
                 const ensuredData = await this.ensureSubtitlesEnabled(expectedVideoId, abortController.signal);
+                if (!this.isLoadActive(loadId, abortController)) {
+                    return;
+                }
                 if (ensuredData) {
                     playerData = ensuredData;
                 }
@@ -782,7 +814,7 @@ export class YouTubeSubtitleOverlay implements Feature {
 
             let track = selectTrack(playerData);
             if (!track) {
-                this.fallbackToNative(true);
+                this.handleLoadFailure(expectedVideoId);
                 return;
             }
 
@@ -795,7 +827,7 @@ export class YouTubeSubtitleOverlay implements Feature {
             playerData = loaded.playerData;
 
             if (loaded.fragments.length === 0) {
-                this.fallbackToNative(true);
+                this.handleLoadFailure(expectedVideoId);
                 return;
             }
 
@@ -804,17 +836,18 @@ export class YouTubeSubtitleOverlay implements Feature {
             }
 
             this.currentVideoId = playerData.videoId;
-            this.currentTrackKey = buildTrackKey(playerData.videoId, track);
+            this.currentTrackKey = buildTrackKey(playerData.videoId, track, playerData);
             this.currentFragments = loaded.fragments;
             this.currentIndex = -1;
+            this.resetLoadFailureState(playerData.videoId);
 
             this.ensureOverlayMounted();
             this.hideNativeSubtitles();
             this.renderAtCurrentTime(true);
             this.startRenderer();
         } catch (error) {
-            if (isAbortError(error)) return;
-            this.fallbackToNative(true);
+            if (isAbortError(error) || !this.isLoadActive(loadId, abortController)) return;
+            this.handleLoadFailure(expectedVideoId);
         } finally {
             if (this.loadAbortController === abortController) {
                 this.loadAbortController = null;
@@ -905,6 +938,7 @@ export class YouTubeSubtitleOverlay implements Feature {
     private async pollTrackChange() {
         if (!this.enabled || !this.isSupportedPage()) return;
         if (this.loadAbortController) return;
+        if (this.subtitleUnavailableVideoId === this.getCurrentUrlVideoId()) return;
 
         this.bindNativeSubtitleButtonObserver();
         void this.restoreNativeToggleForCurrentPage();
@@ -924,9 +958,13 @@ export class YouTubeSubtitleOverlay implements Feature {
 
         const response = await requestYouTubeSubtitlePlayerData(expectedVideoId);
         if (!response?.success || !response.data) return;
+        if (response.data.captionTracks.length === 0) {
+            this.markSubtitleUnavailable(expectedVideoId);
+            return;
+        }
 
         const track = selectTrack(response.data);
-        const nextTrackKey = track ? buildTrackKey(response.data.videoId, track) : '';
+        const nextTrackKey = track ? buildTrackKey(response.data.videoId, track, response.data) : '';
 
         if (
             response.data.videoId !== this.currentVideoId
@@ -1700,6 +1738,40 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.loadAbortController = null;
     }
 
+    private handleLoadFailure(expectedVideoId: string) {
+        // A periodic track refresh can transiently return incomplete data. If the
+        // current video already has a working overlay, keep it instead of falsely
+        // reporting a failure and replacing it with native subtitles.
+        if (this.currentVideoId === expectedVideoId && this.currentFragments.length > 0) {
+            return;
+        }
+
+        if (this.loadFailureVideoId !== expectedVideoId) {
+            this.loadFailureVideoId = expectedVideoId;
+            this.consecutiveLoadFailures = 0;
+        }
+        this.consecutiveLoadFailures += 1;
+        if (this.consecutiveLoadFailures < FALLBACK_NOTICE_FAILURE_THRESHOLD) {
+            this.scheduleSync(FETCH_RETRY_DELAY_MS);
+            return;
+        }
+
+        this.fallbackToNative(true);
+    }
+
+    private markSubtitleUnavailable(videoId: string) {
+        this.subtitleUnavailableVideoId = videoId;
+        this.stopRenderer();
+        this.clearSubtitleState();
+        this.renderSubtitleText('');
+        this.showNativeSubtitles();
+    }
+
+    private resetLoadFailureState(videoId: string) {
+        this.loadFailureVideoId = videoId;
+        this.consecutiveLoadFailures = 0;
+    }
+
     private fallbackToNative(showNotice: boolean) {
         this.stopRenderer();
         this.clearSubtitleState();
@@ -1712,7 +1784,7 @@ export class YouTubeSubtitleOverlay implements Feature {
         if (noticeKey === this.lastFallbackNoticeKey) return;
 
         this.lastFallbackNoticeKey = noticeKey;
-        this.osd.show(i18n('yt_subtitle_native_fallback', this.language), this.videoCtrl.video || undefined);
+        this.osd.show('VidBoost 字幕渲染失败，已恢复 YouTube 原生字幕。', this.videoCtrl.video || undefined);
     }
 
     private clearSubtitleState() {
