@@ -200,8 +200,8 @@ export const DEFAULT_SETTINGS: Settings = {
             anchor: 'bottom'
         },
         style: {
-            fontScale: 90,
-            fontWeight: 600,
+            fontScale: 140,
+            fontWeight: 400,
             color: '#FFFFFF',
             textOpacity: 100,
             backgroundColor: '#000000',
