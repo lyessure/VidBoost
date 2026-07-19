@@ -17,8 +17,8 @@ import { isCJKLanguage, getTextLength } from './subtitle-utils';
 /** Max gap between adjacent cues to consider them continuous (ms) */
 const MAX_MERGE_GAP_MS = 300;
 
-/** Max combined duration after merge (ms) — B+ raised from 5500 */
-const MAX_MERGED_DURATION_MS = 7000;
+/** Max combined duration after merge (ms) */
+const MAX_MERGED_DURATION_MS = 1000;
 
 /** Soft max length after merge (words for non-CJK, chars for CJK) — B+ raised from 14 */
 const MAX_MERGED_LENGTH_NON_CJK = 18;
@@ -353,7 +353,8 @@ function maxMergedLength(isCJK: boolean, allowIncompleteOverflow: boolean): numb
 function canMergeByLimits(
   current: SubtitleFragment,
   next: SubtitleFragment,
-  isCJK: boolean
+  isCJK: boolean,
+  maxMergedDurationMs: number
 ): boolean {
   const gap = next.start - current.end;
   if (gap > MAX_MERGE_GAP_MS) {
@@ -366,8 +367,7 @@ function canMergeByLimits(
   const allowOverflow = hasIncompleteTail(current.text) || shortOrphan;
 
   const duration = next.end - current.start;
-  // Short orphans may slightly exceed duration budget to avoid lonely 1-3 word cues
-  const maxDuration = MAX_MERGED_DURATION_MS + (shortOrphan ? 2500 : 0);
+  const maxDuration = maxMergedDurationMs;
   if (duration > maxDuration) {
     return false;
   }
@@ -459,7 +459,7 @@ function mergePair(
 export function mergeAsrFragments(
   fragments: SubtitleFragment[],
   language: string,
-  options?: { punctuationPoor?: boolean }
+  options?: { punctuationPoor?: boolean; maxMergedDurationMs?: number }
 ): SubtitleFragment[] {
   if (fragments.length <= 1) {
     return fragments.map(f => ({ ...f }));
@@ -468,6 +468,7 @@ export function mergeAsrFragments(
   const isCJK = isCJKLanguage(language);
   const punctuationPoor =
     options?.punctuationPoor ?? isPunctuationPoor(fragments);
+  const maxMergedDurationMs = options?.maxMergedDurationMs ?? MAX_MERGED_DURATION_MS;
   const result: SubtitleFragment[] = [];
 
   let current: SubtitleFragment | null = null;
@@ -498,7 +499,7 @@ export function mergeAsrFragments(
       continue;
     }
 
-    if (!canMergeByLimits(current, nextFrag, isCJK)) {
+    if (!canMergeByLimits(current, nextFrag, isCJK, maxMergedDurationMs)) {
       flush();
       current = nextFrag;
       continue;
@@ -534,7 +535,8 @@ export function mergeAsrFragments(
  */
 export function refineAsrFragments(
   fragments: SubtitleFragment[],
-  language: string
+  language: string,
+  options?: { maxMergedDurationMs?: number }
 ): SubtitleFragment[] {
   if (fragments.length === 0) {
     return [];
@@ -545,5 +547,8 @@ export function refineAsrFragments(
     ? fragments
     : splitBySentencePunctuation(fragments);
 
-  return mergeAsrFragments(prepared, language, { punctuationPoor });
+  return mergeAsrFragments(prepared, language, {
+    punctuationPoor,
+    maxMergedDurationMs: options?.maxMergedDurationMs
+  });
 }

@@ -53,7 +53,6 @@ type PotToken = {
 
 type NativeSubtitleToggleMemory = {
     defaultEnabled?: boolean;
-    channels?: Record<string, boolean>;
 };
 
 type DragState = {
@@ -167,13 +166,11 @@ function buildSubtitleSingleEffectRenderStyle(
     switch (effect.type) {
         case 'outline': {
             if (effectSize <= 0) return noEdge;
-            const strokeColor = toRgbaColor('#000000', 0.5 + shadowStrength * 0.45, '#000000');
-            const haloColor = toRgbaColor('#000000', 0.12 + shadowStrength * 0.18, '#000000');
-            const haloBlur = Math.max(1, effectSize * 0.9).toFixed(1);
             return {
-                textShadow: `0 0 ${haloBlur}px ${haloColor}`,
+                // A crisp stroke keeps subtitles readable without the hazy shadow panel.
+                textShadow: 'none',
                 textStrokeWidth: `${effectSize}px`,
-                textStrokeColor: strokeColor,
+                textStrokeColor: toRgbaColor('#000000', shadowStrength, '#000000'),
                 paintOrder: 'stroke fill'
             };
         }
@@ -460,6 +457,9 @@ export class YouTubeSubtitleOverlay implements Feature {
     private currentVideoId = '';
     private currentTrackKey = '';
     private currentFragments: SubtitleFragment[] = [];
+    private currentRawFragments: SubtitleFragment[] = [];
+    private currentTrackLanguage = 'en';
+    private currentTrackKind = '';
     private currentIndex = -1;
     private subtitleUnavailableVideoId = '';
     private loadFailureVideoId = '';
@@ -685,6 +685,8 @@ export class YouTubeSubtitleOverlay implements Feature {
         const record = settings as Partial<Settings> | undefined;
         if (!record) return;
 
+        const previousMergeDurationMs = this.config.asrMergeDurationMs;
+
         if (record.yt_subtitle) {
             this.config = cloneYTSubtitleConfig(record.yt_subtitle);
         }
@@ -692,7 +694,23 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.applyOverlayStyles();
         this.applyOverlayPosition();
 
-        if (this.enabled) {
+        const mergeDurationChanged =
+            previousMergeDurationMs !== this.config.asrMergeDurationMs;
+        if (
+            mergeDurationChanged
+            && this.currentTrackKind === 'asr'
+            && this.currentRawFragments.length > 0
+        ) {
+            this.currentFragments = refineAsrFragments(
+                this.currentRawFragments,
+                this.currentTrackLanguage,
+                { maxMergedDurationMs: this.config.asrMergeDurationMs }
+            );
+            this.currentIndex = -1;
+            this.renderAtCurrentTime(true);
+        }
+
+        if (this.enabled && !mergeDurationChanged) {
             this.preloadCurrentImportedFont();
             this.scheduleSync(0);
         }
@@ -826,7 +844,8 @@ export class YouTubeSubtitleOverlay implements Feature {
             track = loaded.track;
             playerData = loaded.playerData;
 
-            if (loaded.fragments.length === 0) {
+            const fragments = this.processTrackFragments(loaded.fragments, track);
+            if (fragments.length === 0) {
                 this.handleLoadFailure(expectedVideoId);
                 return;
             }
@@ -837,7 +856,10 @@ export class YouTubeSubtitleOverlay implements Feature {
 
             this.currentVideoId = playerData.videoId;
             this.currentTrackKey = buildTrackKey(playerData.videoId, track, playerData);
-            this.currentFragments = loaded.fragments;
+            this.currentRawFragments = loaded.fragments;
+            this.currentTrackLanguage = track.languageCode || 'en';
+            this.currentTrackKind = track.kind ?? '';
+            this.currentFragments = fragments;
             this.currentIndex = -1;
             this.resetLoadFailureState(playerData.videoId);
 
@@ -901,14 +923,21 @@ export class YouTubeSubtitleOverlay implements Feature {
     ) {
         const url = buildSubtitleUrl(track, playerData, extractPotToken(track, playerData));
         const events = await fetchTimedTextEvents(url, signal);
-        const fragments = parseYouTubeSubtitleEvents(events, track.languageCode);
-        const language = track.languageCode || 'en';
+        return parseYouTubeSubtitleEvents(events, track.languageCode);
+    }
 
+    private processTrackFragments(
+        fragments: SubtitleFragment[],
+        track: YouTubeSubtitleCaptionTrack
+    ) {
+        const language = track.languageCode || 'en';
         // ASR auto-captions: B+ refine (sentence split + adjacent merge).
         // Human captions: sentence optimizer.
         // This is the real production path — SubtitleController is not used by the overlay.
         return track.kind === 'asr'
-            ? refineAsrFragments(fragments, language)
+            ? refineAsrFragments(fragments, language, {
+                maxMergedDurationMs: this.config.asrMergeDurationMs
+            })
             : optimizeSubtitles(fragments, language);
     }
 
@@ -1467,7 +1496,7 @@ export class YouTubeSubtitleOverlay implements Feature {
     }
 
     private shouldRememberNativeToggle() {
-        return this.config.rememberNativeToggle === true;
+        return true;
     }
 
     private shouldApplyNativeToggleMemory() {
@@ -1499,58 +1528,32 @@ export class YouTubeSubtitleOverlay implements Feature {
             const value = result[NATIVE_TOGGLE_MEMORY_KEY];
             if (!isRecord(value)) return {};
 
-            const channels = isRecord(value.channels)
-                ? Object.entries(value.channels).reduce<Record<string, boolean>>((acc, [channel, enabled]) => {
-                    if (typeof enabled === 'boolean') {
-                        acc[channel] = enabled;
-                    }
-                    return acc;
-                }, {})
-                : {};
-
             return {
                 defaultEnabled: typeof value.defaultEnabled === 'boolean'
                     ? value.defaultEnabled
-                    : undefined,
-                channels
+                    : undefined
             };
         } catch {
             return {};
         }
     }
 
-    private async writeNativeToggleMemory(channelKey: string | null, enabled: boolean) {
+    private async writeNativeToggleMemory(enabled: boolean) {
         if (!this.shouldRememberNativeToggle()) return;
 
         const current = await this.readNativeToggleMemory();
         const next: NativeSubtitleToggleMemory = {
             ...current,
-            defaultEnabled: enabled,
-            channels: { ...(current.channels ?? {}) }
+            defaultEnabled: enabled
         };
-
-        if (this.config.rememberNativeToggleByChannel === true && channelKey) {
-            next.channels = {
-                ...next.channels,
-                [channelKey]: enabled
-            };
-        }
 
         await storageLocalSet({ [NATIVE_TOGGLE_MEMORY_KEY]: next });
     }
 
-    private async resolveRememberedNativeToggle(channelKey: string | null) {
+    private async resolveRememberedNativeToggle() {
         if (!this.shouldRememberNativeToggle()) return null;
 
         const memory = await this.readNativeToggleMemory();
-        if (
-            this.config.rememberNativeToggleByChannel === true
-            && channelKey
-            && typeof memory.channels?.[channelKey] === 'boolean'
-        ) {
-            return memory.channels[channelKey];
-        }
-
         return typeof memory.defaultEnabled === 'boolean' ? memory.defaultEnabled : null;
     }
 
@@ -1563,15 +1566,13 @@ export class YouTubeSubtitleOverlay implements Feature {
         const response = await requestYouTubeSubtitlePlayerData(expectedVideoId);
         if (!response?.success || !response.data) return;
 
-        const channelKey = response.data.channelKey;
         const restoreKey = [
             response.data.videoId,
-            channelKey ?? '',
-            this.config.rememberNativeToggleByChannel === true ? 'channel' : 'default'
+            'global'
         ].join('|');
         if (restoreKey === this.lastNativeToggleRestoreKey) return;
 
-        const remembered = await this.resolveRememberedNativeToggle(channelKey);
+        const remembered = await this.resolveRememberedNativeToggle();
         if (remembered === null) return;
 
         const current = this.readNativeSubtitleButtonState();
@@ -1666,11 +1667,7 @@ export class YouTubeSubtitleOverlay implements Feature {
             && this.shouldApplyNativeToggleMemory()
             && !this.shouldSuppressNativeToggleMemoryWrite()
         ) {
-            const expectedVideoId = this.getCurrentUrlVideoId();
-            void requestYouTubeSubtitlePlayerData(expectedVideoId || null).then((response) => {
-                const channelKey = response?.success ? response.data?.channelKey ?? null : null;
-                return this.writeNativeToggleMemory(channelKey, nextState);
-            });
+            void this.writeNativeToggleMemory(nextState);
         }
 
         if (!this.shouldRenderOverlay() || !this.shouldFollowNativeToggle()) return;
@@ -1791,6 +1788,9 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.currentVideoId = '';
         this.currentTrackKey = '';
         this.currentFragments = [];
+        this.currentRawFragments = [];
+        this.currentTrackLanguage = 'en';
+        this.currentTrackKind = '';
         this.currentIndex = -1;
     }
 

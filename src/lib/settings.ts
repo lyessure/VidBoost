@@ -17,7 +17,6 @@ export type H5Config = {
 };
 
 export type YTConfig = {
-    blockNativeSeek?: boolean;
     alwaysUseOriginalAudio?: boolean;
     showCdnCountry?: boolean;
     showBottomProgress?: boolean;
@@ -76,8 +75,7 @@ export type YTSubtitleStyle = {
 export type YTSubtitleConfig = {
     enabled: boolean;
     followNativeToggle: boolean;
-    rememberNativeToggle: boolean;
-    rememberNativeToggleByChannel: boolean;
+    asrMergeDurationMs: number;
     position: YTSubtitlePosition;
     style: YTSubtitleStyle;
 };
@@ -105,7 +103,6 @@ export type YTMemberBlockMode = 'all' | 'blocklist' | 'allowlist';
 export type Settings = {
     enabled: boolean;
     h5_enabled: boolean;
-    stats_speed_converter: boolean;
     ap_enabled: boolean;
     ap_allow_background: boolean;
     bnd_enabled: boolean;
@@ -134,7 +131,6 @@ export type SettingsKey = keyof Settings;
 export const CONTENT_SETTINGS_KEYS = [
     'enabled',
     'h5_enabled',
-    'stats_speed_converter',
     'ap_enabled',
     'bnd_enabled',
     'yt_fast_pause',
@@ -168,18 +164,17 @@ export const YT_MEMBER_BLOCK_SETTINGS_KEYS = [
 ] as const satisfies SettingsKey[];
 
 const DEFAULT_YT_SUBTITLE_EFFECT: YTSubtitleEffect = {
-    type: 'drop-shadow',
-    size: 2,
-    strength: 70
+    type: 'outline',
+    size: 1.5,
+    strength: 100
 };
 
 const YT_SUBTITLE_STYLE_REVISION_KEY = 'yt_subtitle_style_revision';
-const YT_SUBTITLE_STYLE_REVISION = 3;
+const YT_SUBTITLE_STYLE_REVISION = 4;
 
 export const DEFAULT_SETTINGS: Settings = {
     enabled: true,
     h5_enabled: true,
-    stats_speed_converter: false,
     ap_enabled: true,
     ap_allow_background: true,
     bnd_enabled: true,
@@ -191,7 +186,6 @@ export const DEFAULT_SETTINGS: Settings = {
     bb_cdn: { enabled: false, node: '', bangumiMode: false },
     bb_cdn_test: { includeOverseas: true, autoSelectBest: false, sortBySpeed: false, sampleSizeMiB: 8, timeoutSeconds: 10 },
     yt_config: {
-        blockNativeSeek: true,
         alwaysUseOriginalAudio: false,
         showCdnCountry: false,
         showBottomProgress: false,
@@ -200,21 +194,20 @@ export const DEFAULT_SETTINGS: Settings = {
     yt_subtitle: {
         enabled: false,
         followNativeToggle: true,
-        rememberNativeToggle: false,
-        rememberNativeToggleByChannel: true,
+        asrMergeDurationMs: 1000,
         position: {
             percent: 10,
             anchor: 'bottom'
         },
         style: {
             fontScale: 90,
-            fontWeight: 400,
+            fontWeight: 600,
             color: '#FFFFFF',
             textOpacity: 100,
             backgroundColor: '#000000',
-            backgroundOpacity: 35,
+            backgroundOpacity: 0,
             effects: [{ ...DEFAULT_YT_SUBTITLE_EFFECT }],
-            borderRadius: 10,
+            borderRadius: 0,
             fontFamilyPreset: 'default',
             importedFontId: '',
             customFontFamily: ''
@@ -428,12 +421,9 @@ export function cloneYTSubtitleConfig(
         followNativeToggle: typeof config?.followNativeToggle === 'boolean'
             ? config.followNativeToggle
             : fallback.followNativeToggle,
-        rememberNativeToggle: typeof config?.rememberNativeToggle === 'boolean'
-            ? config.rememberNativeToggle
-            : fallback.rememberNativeToggle,
-        rememberNativeToggleByChannel: typeof config?.rememberNativeToggleByChannel === 'boolean'
-            ? config.rememberNativeToggleByChannel
-            : fallback.rememberNativeToggleByChannel,
+        asrMergeDurationMs: typeof config?.asrMergeDurationMs === 'number'
+            ? Math.min(10000, Math.max(1000, config.asrMergeDurationMs))
+            : fallback.asrMergeDurationMs,
         position: cloneYTSubtitlePosition(config?.position),
         style: cloneYTSubtitleStyle(config?.style)
     };
@@ -486,7 +476,10 @@ export function getSettings<K extends SettingsKey>(keys: K[]): Promise<Pick<Sett
                 style: {
                     ...subtitle.style,
                     fontScale: DEFAULT_SETTINGS.yt_subtitle.style.fontScale,
-                    backgroundOpacity: DEFAULT_SETTINGS.yt_subtitle.style.backgroundOpacity
+                    fontWeight: DEFAULT_SETTINGS.yt_subtitle.style.fontWeight,
+                    backgroundOpacity: DEFAULT_SETTINGS.yt_subtitle.style.backgroundOpacity,
+                    effects: DEFAULT_SETTINGS.yt_subtitle.style.effects.map((effect) => ({ ...effect })),
+                    borderRadius: DEFAULT_SETTINGS.yt_subtitle.style.borderRadius
                 }
             };
             res.yt_subtitle = updatedSubtitle;

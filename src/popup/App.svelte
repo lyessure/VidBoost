@@ -29,7 +29,6 @@
     type BilibiliCdnSpeedTestOptions,
   } from "../features/bilibili/bilibiliCdn.shared";
   import {
-    getManifestVersion,
     hasStorageApi,
     storageLocalGet,
     storageLocalRemove,
@@ -48,20 +47,14 @@
     type SubtitleFontAssetSummary,
   } from "../lib/subtitleFontAssets";
 
-  const manifestVersion = getManifestVersion("0.0.0");
-  const GITHUB_REPO_URL = "https://github.com/tunecc/VidBoost";
-  const GITHUB_RELEASES_URL = `${GITHUB_REPO_URL}/releases`;
-
   // -- State --
   let loaded = false;
 
   const globalEnabled = true;
   let h5Enabled = DEFAULT_SETTINGS.h5_enabled;
-  let statsSpeedConverter = DEFAULT_SETTINGS.stats_speed_converter;
   let autoPauseEnabled = DEFAULT_SETTINGS.ap_enabled;
 
   // New Config for YouTube Optimizer
-  let ytBlockNative = DEFAULT_SETTINGS.yt_config.blockNativeSeek ?? true;
   let ytAlwaysUseOriginalAudio =
     DEFAULT_SETTINGS.yt_config.alwaysUseOriginalAudio ?? false;
   let ytShowCdnCountry = DEFAULT_SETTINGS.yt_config.showCdnCountry ?? false;
@@ -74,11 +67,8 @@
     DEFAULT_SETTINGS.yt_subtitle,
   );
   let ytSubtitleEnabled = ytSubtitleConfig.enabled;
-  let ytSubtitleRememberOpen = false;
   let ytSubtitleOpen = false;
   let ytSubtitleStyleDisabled = !globalEnabled || !ytSubtitleEnabled;
-  let ytSubtitleRememberEnabled = false;
-  let ytSubtitleRememberMode: "global" | "channel" = "global";
   let ytSubtitleFontAssets: SubtitleFontAssetSummary[] = [];
   let ytSubtitleManagedImportedFontId = "";
   let ytSubtitleFontInputRef: HTMLInputElement | null = null;
@@ -850,12 +840,6 @@
   // Helper
   $: t = (key: I18nKey) => i18n(key);
   $: ytSubtitleStyleDisabled = !globalEnabled || !ytSubtitleEnabled;
-  $: ytSubtitleRememberEnabled =
-    ytSubtitleConfig.rememberNativeToggle === true;
-  $: ytSubtitleRememberMode =
-    ytSubtitleConfig.rememberNativeToggleByChannel === true
-      ? "channel"
-      : "global";
   $: ytSubtitleSelectedImportedFontAsset = getYtSubtitleCurrentImportedFontAsset(
     ytSubtitleConfig.style,
   );
@@ -996,20 +980,6 @@
       ...ytSubtitleConfig,
       enabled: ytSubtitleEnabled,
       ...patch,
-    });
-  }
-
-  function updateYtSubtitleRememberEnabled(enabled: boolean) {
-    updateYtSubtitleConfig({
-      rememberNativeToggle: enabled,
-      rememberNativeToggleByChannel: ytSubtitleConfig.rememberNativeToggleByChannel,
-    });
-  }
-
-  function updateYtSubtitleRememberMode(value: string) {
-    updateYtSubtitleConfig({
-      rememberNativeToggle: true,
-      rememberNativeToggleByChannel: value === "channel",
     });
   }
 
@@ -1248,7 +1218,6 @@
     void notifyPopupFocusOverride(true);
     getSettings([...POPUP_SETTINGS_KEYS]).then((res) => {
       h5Enabled = res.h5_enabled;
-      statsSpeedConverter = res.stats_speed_converter;
       autoPauseEnabled = res.ap_enabled;
 
       bndEnabled = res.bnd_enabled;
@@ -1300,7 +1269,6 @@
       }
 
       if (res.yt_config) {
-        ytBlockNative = res.yt_config.blockNativeSeek ?? true;
         ytAlwaysUseOriginalAudio =
           res.yt_config.alwaysUseOriginalAudio ?? false;
         ytShowCdnCountry = res.yt_config.showCdnCountry ?? false;
@@ -1311,8 +1279,6 @@
           1,
           20,
         );
-      } else if (res.h5_config) {
-        ytBlockNative = res.h5_config.blockNumKeys ?? true;
       }
 
       if (res.yt_subtitle) {
@@ -1359,7 +1325,6 @@
         })(),
         enabled: globalEnabled,
         h5_enabled: h5Enabled,
-        stats_speed_converter: statsSpeedConverter,
         ap_enabled: autoPauseEnabled,
         bnd_enabled: bndEnabled,
         yt_fast_pause: ytFastPause,
@@ -1377,7 +1342,6 @@
         },
         bb_block_space: bbBlockSpace,
         yt_config: {
-          blockNativeSeek: ytBlockNative,
           alwaysUseOriginalAudio: ytAlwaysUseOriginalAudio,
           showCdnCountry: ytShowCdnCountry,
           showBottomProgress: ytBottomProgressEnabled,
@@ -1539,35 +1503,6 @@
             </div>
           </ToggleItem>
 
-          <ToggleItem
-            title={t("stats_speed_converter")}
-            desc={t("stats_speed_converter_desc")}
-            checked={statsSpeedConverter}
-            iconColor="blue"
-            disabled={!globalEnabled}
-            onClick={() =>
-              globalEnabled && (statsSpeedConverter = !statsSpeedConverter)}
-          >
-            <div
-              slot="icon"
-              class="w-full h-full flex items-center justify-center"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M3 17h4v-5H3v5zm7 0h4V7h-4v10zm7 0h4V4h-4v13z"
-                />
-              </svg>
-            </div>
-          </ToggleItem>
-
           <!-- Auto Pause Item -->
           <ToggleItem
             title={t("autopause_title")}
@@ -1705,34 +1640,6 @@
           enabled={globalEnabled}
           onToggle={() => toggleSection("youtube")}
         >
-          <!-- Block Seek -->
-          <ToggleItem
-            title={t("block_seek")}
-            desc={t("block_seek_desc")}
-            checked={ytBlockNative}
-            iconColor="red"
-            disabled={!globalEnabled}
-            onClick={() => globalEnabled && (ytBlockNative = !ytBlockNative)}
-          >
-            <div
-              slot="icon"
-              class="w-full h-full flex items-center justify-center"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-                ><path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M18.364 18.364A9 9 0 005.636 5.636m12.728 12.728A9 9 0 015.636 5.636m12.728 12.728L5.636 5.636"
-                /></svg
-              >
-            </div>
-          </ToggleItem>
-
           <ToggleItem
             title={t("yt_original_audio")}
             desc={t("yt_original_audio_desc")}
@@ -1794,67 +1701,6 @@
               </svg>
             </div>
           </ToggleItem>
-
-          <AccordionItem
-            title={t("yt_subtitle_remember_native_toggle")}
-            desc={t("yt_subtitle_remember_native_toggle_desc")}
-            iconColor="red"
-            isOpen={ytSubtitleRememberOpen}
-            masterChecked={ytSubtitleRememberEnabled}
-            disabled={!globalEnabled}
-            onToggleOpen={() => (ytSubtitleRememberOpen = !ytSubtitleRememberOpen)}
-            onToggleMaster={() =>
-              globalEnabled &&
-              updateYtSubtitleRememberEnabled(!ytSubtitleRememberEnabled)}
-          >
-            <div
-              slot="icon"
-              class="w-full h-full flex items-center justify-center"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M4 6h16v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6Z"
-                />
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M8 11h3M13 11h3M8 14h5"
-                />
-              </svg>
-            </div>
-            <div slot="content" class="space-y-3 px-1">
-              <label class="block space-y-2">
-                <div class="flex items-center justify-between gap-3">
-                  <span class="text-[11px] font-medium text-gray-700 dark:text-white/80">
-                    {t("yt_subtitle_remember_native_toggle_mode")}
-                  </span>
-                </div>
-                <select
-                  class="w-full rounded-xl border border-black/8 bg-white/80 px-3 py-2 text-[12px] text-gray-800 outline-none transition focus:border-red-400 focus:ring-2 focus:ring-red-500/15 dark:border-white/10 dark:bg-white/[0.04] dark:text-white/85 disabled:opacity-50 disabled:cursor-not-allowed"
-                  value={ytSubtitleRememberMode}
-                  disabled={!globalEnabled || !ytSubtitleRememberEnabled}
-                  on:change={(event) =>
-                    updateYtSubtitleRememberMode(readTextValue(event))}
-                >
-                  <option value="global">
-                    {t("yt_subtitle_remember_native_toggle_mode_global")}
-                  </option>
-                  <option value="channel">
-                    {t("yt_subtitle_remember_native_toggle_mode_channel")}
-                  </option>
-                </select>
-              </label>
-            </div>
-          </AccordionItem>
 
           <AccordionItem
             title={t("yt_bottom_progress")}
@@ -2028,6 +1874,34 @@
                     />
                   </button>
                 </div>
+
+                <label class="settings-field settings-field-wide space-y-2">
+                  <div class="setting-line">
+                    <span class="setting-label">{t("yt_subtitle_asr_merge_duration")}</span>
+                    <span class="setting-value">{ytSubtitleConfig.asrMergeDurationMs / 1000}秒</span>
+                  </div>
+                  <input
+                    type="range"
+                    min="1000"
+                    max="10000"
+                    step="500"
+                    value={ytSubtitleConfig.asrMergeDurationMs}
+                    class="settings-range disabled:cursor-not-allowed disabled:opacity-50"
+                    disabled={ytSubtitleStyleDisabled}
+                    aria-label={t("yt_subtitle_asr_merge_duration")}
+                    on:input={(event) =>
+                      updateYtSubtitleConfig({
+                        asrMergeDurationMs: clampNumber(
+                          readInputNumber(event, ytSubtitleConfig.asrMergeDurationMs),
+                          1000,
+                          10000,
+                        ),
+                      })}
+                  />
+                  <p class="text-[11px] leading-relaxed text-gray-500 dark:text-white/60">
+                    {t("yt_subtitle_asr_merge_duration_desc")}
+                  </p>
+                </label>
 
                 <div class="settings-grid mt-2">
                   <label class="settings-field settings-field-wide space-y-2">
@@ -3154,58 +3028,6 @@
         {/if}
       </div>
 
-      <!-- Footer -->
-      <footer
-        class="relative z-10 w-full px-5 py-3 flex items-center justify-center mt-auto bg-gradient-to-t from-white/40 to-transparent dark:from-black/40"
-      >
-        <!-- Gradient Border Top (Simulated) -->
-        <div
-          class="absolute top-0 left-0 w-full h-[1px]"
-          style="background: linear-gradient(90deg, transparent, rgba(255,255,255,0.4), transparent);"
-        ></div>
-
-        <!-- Centered Project Links -->
-        <div class="flex items-center gap-1.5">
-          <a
-            href={GITHUB_REPO_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="inline-flex items-center justify-center w-4 h-4 text-gray-400 dark:text-white/30 hover:text-gray-600 dark:hover:text-white/50 transition-colors cursor-pointer"
-            title={t("github_repo")}
-            aria-label={t("github_repo")}
-          >
-            <svg
-              class="w-3.5 h-3.5"
-              viewBox="0 0 16 16"
-              fill="currentColor"
-              aria-hidden="true"
-            >
-              <path
-                d="M8 0C3.58 0 0 3.58 0 8a8 8 0 0 0 5.47 7.59c.4.07.55-.17.55-.38
-                0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13
-                -.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07
-                -.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08
-                -.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.65 7.65 0 0 1 4 0c1.53-1.04
-                2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87
-                3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55
-                .38A8 8 0 0 0 16 8c0-4.42-3.58-8-8-8Z"
-              />
-            </svg>
-          </a>
-
-          <a
-            href={GITHUB_RELEASES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            class="text-[10px] text-gray-400 dark:text-white/30 font-medium tracking-wide hover:text-gray-600 dark:hover:text-white/50 transition-colors cursor-pointer"
-            title={t("github_releases")}
-            aria-label={t("github_releases")}
-          >
-            v{manifestVersion}
-          </a>
-        </div>
-
-      </footer>
     </div>
   {:else if currentView === "h5-settings"}
     <div

@@ -1,12 +1,10 @@
 import { H5Enhancer } from '../features/H5Enhancer';
 import { AutoPause } from '../features/AutoPause';
-import { YouTubeSeekBlocker } from '../features/YouTubeSeekBlocker';
 import { YouTubeFastPause } from '../features/YouTubeFastPause';
 import { YouTubeMemberBlocker } from '../features/YouTubeMemberBlocker';
 import { YouTubeOriginalAudio } from '../features/YouTubeOriginalAudio';
 import { YouTubeCdnStatus } from '../features/YouTubeCdnStatus';
 import { YouTubeBottomProgress } from '../features/YouTubeBottomProgress';
-import { StatsSpeedConverter } from '../features/StatsSpeedConverter';
 import { YouTubeSubtitleOverlay } from '../features/YouTubeSubtitleOverlay';
 import type { Feature } from '../features/Feature';
 import {
@@ -56,13 +54,11 @@ function createLazyFeature(factory: () => Feature): Feature {
 }
 
 const h5Enhancer = createLazyFeature(() => new H5Enhancer());
-const youtubeSeekBlocker = createLazyFeature(() => new YouTubeSeekBlocker());
 const youtubeFastPause = createLazyFeature(() => new YouTubeFastPause());
 const youtubeMemberBlocker = createLazyFeature(() => new YouTubeMemberBlocker());
 const youtubeOriginalAudio = new YouTubeOriginalAudio();
 const youtubeCdnStatus = new YouTubeCdnStatus();
 const youtubeBottomProgress = createLazyFeature(() => new YouTubeBottomProgress());
-const statsSpeedConverter = new StatsSpeedConverter();
 const youtubeSubtitleOverlay = new YouTubeSubtitleOverlay();
 
 const autoPauseFeature = {
@@ -83,18 +79,16 @@ const autoPauseFeature = {
 const features = [
     h5Enhancer,
     autoPauseFeature,
-    youtubeSeekBlocker,
     youtubeFastPause,
     youtubeOriginalAudio,
     youtubeSubtitleOverlay,
     youtubeMemberBlocker,
     youtubeCdnStatus,
     youtubeBottomProgress,
-    statsSpeedConverter,
 ];
 
 const mountedState = new Array(features.length).fill(false);
-const YT_CDN_STATUS_FEATURE_INDEX = 11;
+const YT_CDN_STATUS_FEATURE_INDEX = 6;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return Boolean(value) && typeof value === 'object';
@@ -132,7 +126,6 @@ function getLoopbackDebugPreset(): Partial<Settings> | null {
     const basePreset: Partial<Settings> = {
         enabled: true,
         h5_enabled: false,
-        stats_speed_converter: false,
         ap_enabled: false,
         bnd_enabled: false,
         yt_fast_pause: false,
@@ -140,7 +133,6 @@ function getLoopbackDebugPreset(): Partial<Settings> | null {
         bb_block_space: false,
         yt_member_block: false,
         yt_config: {
-            blockNativeSeek: false,
             alwaysUseOriginalAudio: false,
             showCdnCountry: false
         }
@@ -391,34 +383,27 @@ function applyFromSettings(res: Partial<Settings>) {
 
     const fastPauseMasterOn = settings.fast_pause_master !== false;
     const ytFastPauseOn = settings.yt_fast_pause !== false && fastPauseMasterOn;
-    const statsSpeedConverterOn = settings.stats_speed_converter === true;
-    const ytBlockNativeOn = settings.yt_config.blockNativeSeek !== false;
     const ytOriginalAudioOn = settings.yt_config.alwaysUseOriginalAudio === true;
-    const ytSubtitleOn = settings.yt_subtitle.enabled === true
-        || settings.yt_subtitle.rememberNativeToggle === true;
+    const ytSubtitleOn = true;
     const ytCdnStatusOn = settings.yt_config.showCdnCountry === true;
     const ytBottomProgressOn = settings.yt_config.showBottomProgress === true;
     const ytMemberBlockOn = settings.yt_member_block === true;
 
     h5Enhancer.updateSettings(settings);
-    youtubeSeekBlocker.updateSettings(settings);
     youtubeOriginalAudio.updateSettings(settings);
     youtubeSubtitleOverlay.updateSettings(settings);
     youtubeMemberBlocker.updateSettings(settings);
     youtubeCdnStatus.updateSettings(settings);
     youtubeBottomProgress.updateSettings(settings);
-    statsSpeedConverter.updateSettings(settings);
 
     setFeatureEnabled(0, settings.h5_enabled !== false);
     setFeatureEnabled(1, settings.ap_enabled !== false);
-    setFeatureEnabled(2, ytBlockNativeOn);
-    setFeatureEnabled(3, ytFastPauseOn);
-    setFeatureEnabled(4, ytOriginalAudioOn);
-    setFeatureEnabled(5, ytSubtitleOn);
-    setFeatureEnabled(6, ytMemberBlockOn);
-    setFeatureEnabled(7, ytCdnStatusOn);
-    setFeatureEnabled(8, ytBottomProgressOn);
-    setFeatureEnabled(9, statsSpeedConverterOn);
+    setFeatureEnabled(2, ytFastPauseOn);
+    setFeatureEnabled(3, ytOriginalAudioOn);
+    setFeatureEnabled(4, ytSubtitleOn);
+    setFeatureEnabled(5, ytMemberBlockOn);
+    setFeatureEnabled(6, ytCdnStatusOn);
+    setFeatureEnabled(7, ytBottomProgressOn);
 
     publishDebug(settings);
 }
