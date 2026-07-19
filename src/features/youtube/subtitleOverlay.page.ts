@@ -55,8 +55,7 @@ function cacheTimedtextUrl(url: string) {
     try {
         const parsedUrl = new URL(url);
         const videoId = parsedUrl.searchParams.get('v');
-        const pot = parsedUrl.searchParams.get('pot');
-        if (!videoId || !pot) return;
+        if (!videoId) return;
         timedtextUrlCache.set(videoId, url);
     } catch {
         // ignore malformed urls
@@ -64,8 +63,17 @@ function cacheTimedtextUrl(url: string) {
 }
 
 function setupTimedtextObserver() {
+    const originalFetch = window.fetch;
     const originalXhrOpen = XMLHttpRequest.prototype.open;
     const originalXhrSend = XMLHttpRequest.prototype.send;
+
+    window.fetch = function (input: RequestInfo | URL, init?: RequestInit) {
+        return originalFetch.call(this, input, init).then((response) => {
+            const requestUrl = input instanceof Request ? input.url : input.toString();
+            cacheTimedtextUrl(response.url || requestUrl);
+            return response;
+        });
+    };
 
     XMLHttpRequest.prototype.open = function (
         method: string,
@@ -120,6 +128,9 @@ function findStringValue(
     keys: string[],
     visited: Set<object> = new Set()
 ): string | null {
+    if (typeof value === 'string' && value.trim()) {
+        return value;
+    }
     if (!isRecord(value)) return null;
     if (visited.has(value)) return null;
     visited.add(value);
