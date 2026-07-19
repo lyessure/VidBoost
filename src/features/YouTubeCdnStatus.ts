@@ -27,16 +27,13 @@ type YtCdnState = {
     countryCode?: string;
 };
 
-type MountPointMode = 'controls' | 'controls-fallback' | 'overlay';
-
-type MountPoint = {
-    el: HTMLElement;
-    mode: MountPointMode;
+export type YouTubeCdnRuntimeStatus = {
+    enabled: boolean;
+    countryCode: string;
+    countryName: string;
 };
 
-const WIDGET_ID = 'vb-yt-cdn-status-widget';
 const ROUTE_POLL_MS = 400;
-const WIDGET_REFRESH_MS = 1000;
 const URL_FORWARD_THROTTLE_MS = 600;
 
 const ZH_SHORT_NAMES: Record<string, string> = {
@@ -145,8 +142,6 @@ export class YouTubeCdnStatus implements Feature {
     private config: YTConfig = {};
     private syncTimer: number | null = null;
     private routePollTimer: number | null = null;
-    private widgetRefreshTimer: number | null = null;
-    private mountPointObserver: MutationObserver | null = null;
     private lastRouteKey = '';
     private lastReportedHost = '';
     private lastReportedAt = 0;
@@ -308,25 +303,6 @@ export class YouTubeCdnStatus implements Feature {
             this.scheduleSync(0);
         }, ROUTE_POLL_MS);
 
-        this.widgetRefreshTimer = window.setInterval(() => {
-            if (!this.isFeatureActiveOnCurrentPage()) return;
-            this.ensureWidgetMounted();
-        }, WIDGET_REFRESH_MS);
-
-        this.mountPointObserver = new MutationObserver(() => {
-            if (!this.isFeatureActiveOnCurrentPage()) return;
-            if (document.getElementById(WIDGET_ID)) return;
-            const widget = this.ensureWidgetMounted();
-            if (widget) {
-                this.publishLoopbackStage('widget-mounted');
-                void this.refreshCdnState();
-            }
-        });
-        this.mountPointObserver.observe(document.documentElement, {
-            childList: true,
-            subtree: true
-        });
-
         this.syncCurrentPage();
         this.scheduleSync(250);
     }
@@ -340,12 +316,6 @@ export class YouTubeCdnStatus implements Feature {
             window.clearInterval(this.routePollTimer);
             this.routePollTimer = null;
         }
-        if (this.widgetRefreshTimer != null) {
-            window.clearInterval(this.widgetRefreshTimer);
-            this.widgetRefreshTimer = null;
-        }
-        this.mountPointObserver?.disconnect();
-        this.mountPointObserver = null;
 
         document.removeEventListener(YT_CDN_STATUS_REPORT_EVENT, this.handlePageReport as EventListener);
         removeRuntimeMessageListener(this.handleRuntimeMessage);
@@ -361,8 +331,6 @@ export class YouTubeCdnStatus implements Feature {
         this.lastReportedAt = 0;
         this.lastOkCountryCode = '';
         this.lastStorageHost = '';
-        this.removeWidget();
-
         if (!isSiteHost('youtube')) return;
         pushYouTubeCdnStatusConfig({ enabled: false });
     }
@@ -376,10 +344,19 @@ export class YouTubeCdnStatus implements Feature {
         }
 
         if (this.enabled) {
-            this.renderCurrentCountry();
             this.syncCurrentPage();
             this.scheduleSync(250);
         }
+    }
+
+    public getRuntimeStatus(): YouTubeCdnRuntimeStatus {
+        return {
+            enabled: this.isFeatureEnabled(),
+            countryCode: this.lastOkCountryCode,
+            countryName: this.lastOkCountryCode
+                ? this.getLocalizedCountryName(this.lastOkCountryCode)
+                : ''
+        };
     }
 
     private scheduleSync(delay: number) {
@@ -407,12 +384,9 @@ export class YouTubeCdnStatus implements Feature {
 
         if (!this.isFeatureActiveOnCurrentPage()) {
             this.publishLoopbackStage('inactive-page');
-            this.removeWidget();
             return;
         }
 
-        const widget = this.ensureWidgetMounted();
-        this.publishLoopbackStage(widget ? 'widget-mounted' : 'mount-point-missing');
         void this.refreshCdnState();
     }
 
@@ -433,125 +407,6 @@ export class YouTubeCdnStatus implements Feature {
         return `${window.location.pathname}|${window.location.search}`;
     }
 
-    private playerRoot() {
-        return document.getElementById('movie_player')
-            || document.querySelector<HTMLElement>('ytd-player #movie_player')
-            || document.querySelector<HTMLElement>('#movie_player');
-    }
-
-    private getRightControls() {
-        return document.querySelector<HTMLElement>('.ytp-right-controls');
-    }
-
-    private findMountPoint(): MountPoint | null {
-        const right = this.getRightControls();
-        if (right) return { el: right, mode: 'controls' };
-
-        const controls = document.querySelector<HTMLElement>('.ytp-chrome-controls')
-            || document.querySelector<HTMLElement>('.ytp-chrome-bottom');
-        if (controls) return { el: controls, mode: 'controls-fallback' };
-
-        return null;
-    }
-
-    private applyWidgetLayout(widget: HTMLSpanElement, mode: MountPointMode) {
-        widget.style.height = '';
-        widget.style.marginRight = '';
-        widget.style.position = '';
-        widget.style.right = '';
-        widget.style.bottom = '';
-        widget.style.zIndex = '';
-        widget.style.padding = '0';
-        widget.style.textShadow = 'none';
-
-        if (mode === 'controls' || mode === 'controls-fallback') {
-            widget.style.height = '100%';
-            widget.style.marginRight = '6px';
-            return;
-        }
-
-        widget.style.position = 'absolute';
-        widget.style.right = '12px';
-        widget.style.bottom = '54px';
-        widget.style.zIndex = '999999';
-        widget.style.textShadow = '0 1px 2px rgba(0,0,0,0.6)';
-    }
-
-    private createWidget(mode: MountPointMode) {
-        const el = document.createElement('span');
-        el.id = WIDGET_ID;
-        el.textContent = '…';
-        el.setAttribute('aria-label', 'YouTube CDN country');
-        el.style.cssText = `
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 12px;
-            line-height: 1;
-            color: #fff;
-            user-select: none;
-            pointer-events: none;
-            font-variant-numeric: tabular-nums;
-            white-space: nowrap;
-            box-sizing: border-box;
-            text-shadow: none;
-            background: transparent;
-            min-width: 44px;
-            text-align: right;
-        `;
-        this.applyWidgetLayout(el, mode);
-        return el;
-    }
-
-    private ensureWidgetMounted() {
-        if (!this.isFeatureActiveOnCurrentPage()) return null;
-
-        const mountPoint = this.findMountPoint();
-        if (!mountPoint) {
-            // Wait until player controls are available to avoid flashing in the page corner.
-            this.removeWidget();
-            return null;
-        }
-
-        let widget = document.getElementById(WIDGET_ID) as HTMLSpanElement | null;
-        if (!widget) {
-            widget = this.createWidget(mountPoint.mode);
-            mountPoint.el.insertBefore(widget, mountPoint.el.firstElementChild || mountPoint.el.firstChild);
-        } else if (widget.parentElement !== mountPoint.el) {
-            this.applyWidgetLayout(widget, mountPoint.mode);
-            mountPoint.el.insertBefore(widget, mountPoint.el.firstElementChild || mountPoint.el.firstChild);
-        } else {
-            this.applyWidgetLayout(widget, mountPoint.mode);
-        }
-
-        const right = this.getRightControls();
-        if (right && widget) {
-            this.applyWidgetLayout(widget, 'controls');
-            const first = right.firstElementChild;
-            if (widget.parentElement !== right || first !== widget) {
-                right.insertBefore(widget, first);
-            }
-        }
-
-        return widget;
-    }
-
-    private removeWidget() {
-        document.getElementById(WIDGET_ID)?.remove();
-    }
-
-    private setWidgetText(text: string, isOk: boolean, label: string) {
-        const widget = (document.getElementById(WIDGET_ID) as HTMLSpanElement | null) || this.ensureWidgetMounted();
-        if (!widget) return;
-
-        if (widget.textContent !== text) {
-            widget.textContent = text;
-        }
-        widget.style.opacity = isOk ? '1' : '0.9';
-        widget.setAttribute('aria-label', label || 'YouTube CDN country');
-        widget.dataset.countryCode = this.lastOkCountryCode;
-    }
-
     private applyCdnState(state?: YtCdnState) {
         const status = typeof state?.status === 'string' ? state.status : '';
         const code = this.normalizeCountryCode(state?.countryCode);
@@ -559,25 +414,9 @@ export class YouTubeCdnStatus implements Feature {
         if (status === 'ok' && code) {
             this.lastOkCountryCode = code;
             this.publishLoopbackStage('country-resolved');
-            this.renderCurrentCountry();
             return;
         }
 
-        if (this.lastOkCountryCode) {
-            this.renderCurrentCountry();
-            return;
-        }
-
-        this.setWidgetText('…', false, 'YouTube CDN country');
-    }
-
-    private renderCurrentCountry() {
-        if (!this.isFeatureActiveOnCurrentPage()) return;
-        if (!this.lastOkCountryCode) return;
-
-        const label = this.getCompactCountryLabel(this.lastOkCountryCode);
-        const fullName = this.getLocalizedCountryName(this.lastOkCountryCode) || this.lastOkCountryCode;
-        this.setWidgetText(label, true, `YouTube CDN: ${fullName}`);
     }
 
     private async refreshCdnState() {
@@ -621,9 +460,6 @@ export class YouTubeCdnStatus implements Feature {
             this.applyCdnState(state);
         } catch {
             this.publishLoopbackStage('state-polled:error');
-            if (!this.lastOkCountryCode) {
-                this.setWidgetText('…', false, 'YouTube CDN country');
-            }
         }
     }
 
@@ -652,11 +488,6 @@ export class YouTubeCdnStatus implements Feature {
         }
 
         return ZH_SHORT_NAMES[code] || code;
-    }
-
-    private getCompactCountryLabel(code: string) {
-        const localized = this.getLocalizedCountryName(code);
-        return localized.length <= 8 ? localized : (ZH_SHORT_NAMES[code] || code);
     }
 
     private hostFromUrl(url: string) {

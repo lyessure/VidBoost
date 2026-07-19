@@ -4,6 +4,8 @@ import {
     getVideoTitleSelectorsForHost
 } from '../lib/siteProfiles';
 import { DEFAULT_SETTINGS, type Settings } from '../lib/settings-content';
+import type { YouTubeSubtitleRuntimeStatus } from './YouTubeSubtitleOverlay';
+import type { YouTubeCdnRuntimeStatus } from './YouTubeCdnStatus';
 import type { Feature } from './Feature';
 
 type H5Config = {
@@ -19,17 +21,24 @@ export class H5Enhancer implements Feature {
     private activeVideo: HTMLVideoElement | null = null;
     private titleObserver: MutationObserver | null = null;
     private unsubscribeVideo: (() => void) | null = null;
+    private playbackInfoPopover: HTMLElement | null = null;
     private readonly boundHandleRateChange = this.handleRateChange.bind(this);
     private readonly boundStartTitleObserver = this.startTitleObserver.bind(this);
     private readonly boundApplyDefaultSpeed = this.applyDefaultSpeedForVideo.bind(this);
+    private readonly boundHandlePlaybackInfoMouseDown = this.handlePlaybackInfoMouseDown.bind(this);
+    private readonly boundHandlePlaybackInfoKeydown = this.handlePlaybackInfoKeydown.bind(this);
 
     private config: H5Config = {
         maxSpeed: 3.0
     };
-
     private readonly listenerIds = [
         'h5-speed-toggle'
     ];
+
+    constructor(
+        private readonly getSubtitleRuntimeStatus: () => YouTubeSubtitleRuntimeStatus,
+        private readonly getCdnRuntimeStatus: () => YouTubeCdnRuntimeStatus
+    ) {}
 
     mount() {
         this.enabled = true;
@@ -114,6 +123,7 @@ export class H5Enhancer implements Feature {
     }
 
     private removeSpeedTitleBadge() {
+        this.closePlaybackInfoPopover();
         document.querySelectorAll(SPEED_BADGE_SELECTOR).forEach((badge) => badge.remove());
     }
 
@@ -126,7 +136,10 @@ export class H5Enhancer implements Feature {
         const title = selectors
             .map((selector) => document.querySelector<HTMLElement>(selector))
             .find((element): element is HTMLElement => Boolean(element));
-        if (!title) return;
+        if (!title) {
+            this.closePlaybackInfoPopover();
+            return;
+        }
 
         const text = `${rate.toFixed(2)}x`;
         const badges = Array.from(document.querySelectorAll<HTMLElement>(SPEED_BADGE_SELECTOR));
@@ -137,15 +150,149 @@ export class H5Enhancer implements Feature {
 
         if (badge) {
             const nextText = `倍速 ${text}`;
-            if (badge.textContent !== nextText) badge.textContent = nextText;
+            const label = badge.querySelector<HTMLElement>('[data-vb-speed-title-badge-label]');
+            if (label) {
+                if (label.textContent !== nextText) label.textContent = nextText;
+            } else {
+                this.setSpeedBadgeContent(badge, nextText);
+            }
             return;
         }
 
-        const nextBadge = document.createElement('span');
+        const nextBadge = document.createElement('button');
+        nextBadge.type = 'button';
         nextBadge.dataset.vbSpeedTitleBadge = '';
-        nextBadge.textContent = `倍速 ${text}`;
-        nextBadge.style.cssText = 'display:inline-flex;align-items:center;margin-right:10px;padding:3px 8px;color:currentColor;background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:6px;font:600 12px/1 Roboto,Arial,sans-serif;opacity:.8;vertical-align:middle;white-space:nowrap';
+        nextBadge.setAttribute('aria-label', '查看播放与字幕参数');
+        nextBadge.title = '点击查看播放与字幕参数';
+        this.setSpeedBadgeContent(nextBadge, `倍速 ${text}`);
+        nextBadge.style.cssText = 'display:inline-flex;align-items:center;margin-right:10px;padding:3px 8px;color:currentColor;background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:6px;font:600 12px/1 Roboto,Arial,sans-serif;opacity:.8;vertical-align:middle;white-space:nowrap;cursor:pointer';
+        nextBadge.addEventListener('click', (event) => {
+            event.stopPropagation();
+            this.togglePlaybackInfoPopover(nextBadge);
+        });
+        nextBadge.addEventListener('mousedown', (event) => event.stopPropagation());
         title.insertBefore(nextBadge, title.firstChild);
+    }
+
+    private setSpeedBadgeContent(badge: HTMLElement, text: string) {
+        const icon = document.createElement('span');
+        icon.textContent = 'ⓘ';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.style.cssText = 'margin-right:4px;font-size:13px;line-height:1';
+
+        const label = document.createElement('span');
+        label.dataset.vbSpeedTitleBadgeLabel = '';
+        label.textContent = text;
+        badge.replaceChildren(icon, label);
+    }
+
+    private togglePlaybackInfoPopover(anchor: HTMLElement) {
+        if (this.playbackInfoPopover) {
+            this.closePlaybackInfoPopover();
+            return;
+        }
+
+        const popover = document.createElement('div');
+        popover.dataset.vbPlaybackInfoPopover = '';
+        popover.setAttribute('role', 'dialog');
+        popover.setAttribute('aria-label', '播放与字幕参数');
+        popover.style.cssText = 'position:fixed;z-index:2147483647;width:260px;padding:12px;color:#1f2937;background:#fff;border:1px solid rgba(71,85,105,.24);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.18);font:13px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+
+        const title = document.createElement('div');
+        title.textContent = '播放与字幕参数';
+        title.style.cssText = 'margin-bottom:8px;font-weight:600;color:#334155';
+        popover.append(title);
+
+        const details = document.createElement('div');
+        details.style.cssText = 'display:grid;grid-template-columns:auto 1fr;gap:5px 12px';
+        this.getPlaybackInfoEntries().forEach(([label, value]) => {
+            const labelElement = document.createElement('span');
+            labelElement.textContent = label;
+            labelElement.style.cssText = 'color:#64748b;white-space:nowrap';
+            const valueElement = document.createElement('span');
+            valueElement.textContent = value;
+            valueElement.style.cssText = 'min-width:0;color:#334155;overflow-wrap:anywhere;text-align:right';
+            details.append(labelElement, valueElement);
+        });
+        popover.append(details);
+        document.body.append(popover);
+        this.positionPlaybackInfoPopover(anchor, popover);
+        this.playbackInfoPopover = popover;
+        document.addEventListener('mousedown', this.boundHandlePlaybackInfoMouseDown);
+        document.addEventListener('keydown', this.boundHandlePlaybackInfoKeydown);
+    }
+
+    private getPlaybackInfoEntries(): Array<[string, string]> {
+        const rate = this.activeVideo?.playbackRate ?? this.videoCtrl.video?.playbackRate ?? 1;
+        const video = this.activeVideo ?? this.videoCtrl.video;
+        const subtitle = this.getSubtitleRuntimeStatus();
+        const cdn = this.getCdnRuntimeStatus();
+        const subtitleState = subtitle.loading
+            ? '加载中'
+            : subtitle.unavailable
+                ? '当前视频无字幕'
+                : subtitle.overlayActive
+                    ? '正在渲染'
+                    : subtitle.configuredEnabled
+                        ? '等待字幕开启'
+                        : '未启用';
+        const nativeSubtitleState = subtitle.nativeSubtitleEnabled === null
+            ? '未识别'
+            : subtitle.nativeSubtitleEnabled ? '开启' : '关闭';
+        const trackType = subtitle.trackKind === 'asr' ? '自动生成' : subtitle.trackKind || '人工字幕';
+        const currentFragment = subtitle.currentFragmentIndex >= 0
+            ? `${subtitle.currentFragmentIndex + 1} / ${subtitle.processedFragmentCount}`
+            : '无';
+        const cdnCountry = !cdn.enabled
+            ? '未开启'
+            : cdn.countryCode
+                ? `${cdn.countryName} (${cdn.countryCode})`
+                : '获取中';
+
+        return [
+            ['当前倍速', `${rate.toFixed(2)}x`],
+            ['默认倍速', `${this.config.maxSpeed.toFixed(2)}x`],
+            ['播放状态', video?.paused ? '已暂停' : '播放中'],
+            ['CDN 国家', cdnCountry],
+            ['自定义字幕', subtitleState],
+            ['原生字幕开关', nativeSubtitleState],
+            ['字幕轨道', `${subtitle.trackLanguage} · ${trackType}`],
+            ['已接收切片', `${subtitle.receivedFragmentCount} 条`],
+            ['处理后切片', `${subtitle.processedFragmentCount} 条`],
+            ['当前切片', currentFragment],
+            ['当前字幕', subtitle.currentText || '无'],
+            ['加载失败重试', `${subtitle.consecutiveLoadFailures} 次`]
+        ];
+    }
+
+    private positionPlaybackInfoPopover(anchor: HTMLElement, popover: HTMLElement) {
+        const rect = (this.activeVideo ?? this.videoCtrl.video ?? anchor).getBoundingClientRect();
+        const margin = 8;
+        const left = Math.min(
+            Math.max(margin, rect.left + (rect.width - popover.offsetWidth) / 2),
+            window.innerWidth - popover.offsetWidth - margin
+        );
+        const top = Math.min(
+            Math.max(margin, rect.top + (rect.height - popover.offsetHeight) / 2),
+            window.innerHeight - popover.offsetHeight - margin
+        );
+        popover.style.left = `${left}px`;
+        popover.style.top = `${top}px`;
+    }
+
+    private handlePlaybackInfoMouseDown() {
+        this.closePlaybackInfoPopover();
+    }
+
+    private handlePlaybackInfoKeydown(event: KeyboardEvent) {
+        if (event.key === 'Escape') this.closePlaybackInfoPopover();
+    }
+
+    private closePlaybackInfoPopover() {
+        this.playbackInfoPopover?.remove();
+        this.playbackInfoPopover = null;
+        document.removeEventListener('mousedown', this.boundHandlePlaybackInfoMouseDown);
+        document.removeEventListener('keydown', this.boundHandlePlaybackInfoKeydown);
     }
 
     private applySpeed(rate: number) {

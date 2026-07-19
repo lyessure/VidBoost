@@ -53,13 +53,18 @@ function createLazyFeature(factory: () => Feature): Feature {
     };
 }
 
-const h5Enhancer = createLazyFeature(() => new H5Enhancer());
+const youtubeSubtitleOverlay = new YouTubeSubtitleOverlay();
+const youtubeCdnStatus = new YouTubeCdnStatus();
+const h5Enhancer = createLazyFeature(
+    () => new H5Enhancer(
+        () => youtubeSubtitleOverlay.getRuntimeStatus(),
+        () => youtubeCdnStatus.getRuntimeStatus()
+    )
+);
 const youtubeFastPause = createLazyFeature(() => new YouTubeFastPause());
 const youtubeMemberBlocker = createLazyFeature(() => new YouTubeMemberBlocker());
 const youtubeOriginalAudio = new YouTubeOriginalAudio();
-const youtubeCdnStatus = new YouTubeCdnStatus();
 const youtubeBottomProgress = createLazyFeature(() => new YouTubeBottomProgress());
-const youtubeSubtitleOverlay = new YouTubeSubtitleOverlay();
 
 const autoPauseFeature = {
     mount() {

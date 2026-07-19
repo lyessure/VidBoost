@@ -440,6 +440,21 @@ async function fetchTimedTextEvents(url: string, signal: AbortSignal) {
     return payload.events as YouTubeTimedText[];
 }
 
+export type YouTubeSubtitleRuntimeStatus = {
+    configuredEnabled: boolean;
+    nativeSubtitleEnabled: boolean | null;
+    overlayActive: boolean;
+    loading: boolean;
+    unavailable: boolean;
+    trackLanguage: string;
+    trackKind: string;
+    receivedFragmentCount: number;
+    processedFragmentCount: number;
+    currentFragmentIndex: number;
+    currentText: string;
+    consecutiveLoadFailures: number;
+};
+
 export class YouTubeSubtitleOverlay implements Feature {
     private enabled = false;
     private config: YTSubtitleConfig = cloneYTSubtitleConfig(DEFAULT_SETTINGS.yt_subtitle);
@@ -714,6 +729,23 @@ export class YouTubeSubtitleOverlay implements Feature {
             this.preloadCurrentImportedFont();
             this.scheduleSync(0);
         }
+    }
+
+    public getRuntimeStatus(): YouTubeSubtitleRuntimeStatus {
+        return {
+            configuredEnabled: this.config.enabled,
+            nativeSubtitleEnabled: this.readNativeSubtitleButtonState(),
+            overlayActive: Boolean(this.overlayBox && this.nativeHidden && this.currentFragments.length > 0),
+            loading: this.loadAbortController !== null,
+            unavailable: this.subtitleUnavailableVideoId === this.getCurrentUrlVideoId(),
+            trackLanguage: this.currentTrackLanguage,
+            trackKind: this.currentTrackKind,
+            receivedFragmentCount: this.currentRawFragments.length,
+            processedFragmentCount: this.currentFragments.length,
+            currentFragmentIndex: this.currentIndex,
+            currentText: this.overlayText?.textContent?.trim() ?? '',
+            consecutiveLoadFailures: this.consecutiveLoadFailures
+        };
     }
 
     private scheduleSync(delay: number) {
