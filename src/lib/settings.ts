@@ -18,6 +18,7 @@ export type H5Config = {
 
 export type YTConfig = {
     alwaysUseOriginalAudio?: boolean;
+    alwaysEnableSubtitles?: boolean;
     showCdnCountry?: boolean;
     showBottomProgress?: boolean;
     bottomProgressHeight?: number;
@@ -187,6 +188,7 @@ export const DEFAULT_SETTINGS: Settings = {
     bb_cdn_test: { includeOverseas: true, autoSelectBest: false, sortBySpeed: false, sampleSizeMiB: 8, timeoutSeconds: 10 },
     yt_config: {
         alwaysUseOriginalAudio: false,
+        alwaysEnableSubtitles: true,
         showCdnCountry: false,
         showBottomProgress: false,
         bottomProgressHeight: 2

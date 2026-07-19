@@ -99,6 +99,8 @@ const MAX_HANDLE_FONT_SIZE_PX = 16;
 const HANDLE_RESPONSIVE_GROWTH_DAMPING = 0.3;
 const NATIVE_TOGGLE_MEMORY_KEY = 'yt_subtitle_native_toggle_memory';
 const NATIVE_TOGGLE_MEMORY_SUPPRESS_MS = 600;
+const NATIVE_TOGGLE_RESTORE_RETRY_DELAY_MS = 250;
+const NATIVE_TOGGLE_RESTORE_MAX_RETRIES = 20;
 
 const DEVICE_PARAM_KEYS = [
     'cbrand',
@@ -458,6 +460,7 @@ export type YouTubeSubtitleRuntimeStatus = {
 export class YouTubeSubtitleOverlay implements Feature {
     private enabled = false;
     private config: YTSubtitleConfig = cloneYTSubtitleConfig(DEFAULT_SETTINGS.yt_subtitle);
+    private alwaysEnableSubtitles = DEFAULT_SETTINGS.yt_config.alwaysEnableSubtitles === true;
 
     private readonly videoCtrl = VideoController.getInstance();
     private readonly osd = OSD.getInstance();
@@ -482,6 +485,8 @@ export class YouTubeSubtitleOverlay implements Feature {
     private routeKey = '';
     private lastFallbackNoticeKey = '';
     private lastNativeToggleRestoreKey = '';
+    private nativeToggleRestoreRetryKey = '';
+    private nativeToggleRestoreRetryCount = 0;
     private nativeToggleMemorySuppressUntil = 0;
 
     private boundVideo: HTMLVideoElement | null = null;
@@ -515,6 +520,8 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.renderSubtitleText('');
         this.showNativeSubtitles();
         this.lastNativeToggleRestoreKey = '';
+        this.nativeToggleRestoreRetryKey = '';
+        this.nativeToggleRestoreRetryCount = 0;
     };
 
     private readonly handleNavigationFinish = () => {
@@ -704,6 +711,11 @@ export class YouTubeSubtitleOverlay implements Feature {
 
         if (record.yt_subtitle) {
             this.config = cloneYTSubtitleConfig(record.yt_subtitle);
+        }
+        if (record.yt_config) {
+            this.alwaysEnableSubtitles = record.yt_config.alwaysEnableSubtitles
+                ?? DEFAULT_SETTINGS.yt_config.alwaysEnableSubtitles
+                ?? true;
         }
 
         this.applyOverlayStyles();
@@ -1528,7 +1540,7 @@ export class YouTubeSubtitleOverlay implements Feature {
     }
 
     private shouldRememberNativeToggle() {
-        return true;
+        return !this.alwaysEnableSubtitles;
     }
 
     private shouldApplyNativeToggleMemory() {
@@ -1590,13 +1602,17 @@ export class YouTubeSubtitleOverlay implements Feature {
     }
 
     private async restoreNativeToggleForCurrentPage() {
-        if (!this.shouldApplyNativeToggleMemory()) return;
+        const alwaysEnable = this.alwaysEnableSubtitles;
+        if (!alwaysEnable && !this.shouldApplyNativeToggleMemory()) return;
 
         const expectedVideoId = this.getCurrentUrlVideoId();
         if (!expectedVideoId) return;
 
         const response = await requestYouTubeSubtitlePlayerData(expectedVideoId);
-        if (!response?.success || !response.data) return;
+        if (!response?.success || !response.data) {
+            this.scheduleNativeToggleRestoreRetry(expectedVideoId);
+            return;
+        }
 
         const restoreKey = [
             response.data.videoId,
@@ -1604,27 +1620,56 @@ export class YouTubeSubtitleOverlay implements Feature {
         ].join('|');
         if (restoreKey === this.lastNativeToggleRestoreKey) return;
 
-        const remembered = await this.resolveRememberedNativeToggle();
-        if (remembered === null) return;
+        const targetEnabled = alwaysEnable
+            ? true
+            : await this.resolveRememberedNativeToggle();
+        if (targetEnabled === null) return;
 
         const current = this.readNativeSubtitleButtonState();
-        if (current === null) return;
-        if (current === remembered) {
+        if (current === null) {
+            this.scheduleNativeToggleRestoreRetry(expectedVideoId);
+            return;
+        }
+        if (current === targetEnabled) {
             this.lastNativeToggleRestoreKey = restoreKey;
+            this.resetNativeToggleRestoreRetry(restoreKey);
             return;
         }
 
         this.suppressNextNativeToggleMemoryWrite();
-        const setResult = await requestYouTubeSubtitleSetEnabled(remembered);
+        const setResult = await requestYouTubeSubtitleSetEnabled(targetEnabled);
         if (setResult?.success) {
             this.lastNativeToggleRestoreKey = restoreKey;
+            this.resetNativeToggleRestoreRetry(restoreKey);
             this.lastNativeSubtitleButtonState = setResult.enabled;
             if (setResult.enabled === false && this.shouldRenderOverlay() && this.shouldFollowNativeToggle()) {
                 this.pauseOverlayForNativeToggleOff();
             } else if (setResult.enabled === true && this.shouldRenderOverlay()) {
                 this.scheduleSync(0);
             }
+        } else {
+            this.scheduleNativeToggleRestoreRetry(expectedVideoId);
         }
+    }
+
+    private scheduleNativeToggleRestoreRetry(expectedVideoId: string) {
+        if (!this.alwaysEnableSubtitles || expectedVideoId !== this.getCurrentUrlVideoId()) return;
+
+        const retryKey = `${expectedVideoId}|global`;
+        if (this.nativeToggleRestoreRetryKey !== retryKey) {
+            this.nativeToggleRestoreRetryKey = retryKey;
+            this.nativeToggleRestoreRetryCount = 0;
+        }
+        if (this.nativeToggleRestoreRetryCount >= NATIVE_TOGGLE_RESTORE_MAX_RETRIES) return;
+
+        this.nativeToggleRestoreRetryCount += 1;
+        this.scheduleSync(NATIVE_TOGGLE_RESTORE_RETRY_DELAY_MS);
+    }
+
+    private resetNativeToggleRestoreRetry(restoreKey: string) {
+        if (this.nativeToggleRestoreRetryKey !== restoreKey) return;
+        this.nativeToggleRestoreRetryKey = '';
+        this.nativeToggleRestoreRetryCount = 0;
     }
 
     private shouldPauseForNativeToggleOff() {

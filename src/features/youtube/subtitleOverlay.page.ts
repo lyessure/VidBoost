@@ -233,15 +233,10 @@ function setSubtitlesEnabled(enabled: boolean) {
         return { success: true, enabled: current };
     }
 
-    const player = findYoutubePlayer();
-    if (typeof player?.toggleSubtitles === 'function') {
-        try {
-            player.toggleSubtitles();
-        } catch {
-            return { success: false, enabled: current ?? false };
-        }
-    } else {
+    try {
         button.click();
+    } catch {
+        return { success: false, enabled: current ?? false };
     }
 
     current = readSubtitlesEnabled();

@@ -100,6 +100,8 @@ const strings = {
     yt_original_audio_desc: "当 YouTube 提供多音轨时，自动切换到标记为 Original / 原始 / 原声 的音轨。",
     yt_cdn_status: "显示 CDN 国家",
     yt_cdn_status_desc: "在播放器控制条显示当前 YouTube 视频实际命中的 CDN 国家。",
+    yt_subtitle_always_enable: "新视频始终开启字幕",
+    yt_subtitle_always_enable_desc: "关闭后，打开新视频时会保持上一次的 CC 字幕开关状态。",
     yt_bottom_progress: "视频下方进度条",
     yt_bottom_progress_desc: "在 YouTube 原生控制条自动隐藏后，在视频底部显示一条精简进度条。",
     yt_bottom_progress_height: "进度条粗细",

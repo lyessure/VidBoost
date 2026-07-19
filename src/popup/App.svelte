@@ -57,6 +57,8 @@
   // New Config for YouTube Optimizer
   let ytAlwaysUseOriginalAudio =
     DEFAULT_SETTINGS.yt_config.alwaysUseOriginalAudio ?? false;
+  let ytAlwaysEnableSubtitles =
+    DEFAULT_SETTINGS.yt_config.alwaysEnableSubtitles ?? true;
   let ytShowCdnCountry = DEFAULT_SETTINGS.yt_config.showCdnCountry ?? false;
   let ytBottomProgressEnabled =
     DEFAULT_SETTINGS.yt_config.showBottomProgress ?? false;
@@ -1271,6 +1273,8 @@
       if (res.yt_config) {
         ytAlwaysUseOriginalAudio =
           res.yt_config.alwaysUseOriginalAudio ?? false;
+        ytAlwaysEnableSubtitles =
+          res.yt_config.alwaysEnableSubtitles ?? true;
         ytShowCdnCountry = res.yt_config.showCdnCountry ?? false;
         ytBottomProgressEnabled = res.yt_config.showBottomProgress ?? false;
         ytBottomProgressHeight = clampNumber(
@@ -1343,6 +1347,7 @@
         bb_block_space: bbBlockSpace,
         yt_config: {
           alwaysUseOriginalAudio: ytAlwaysUseOriginalAudio,
+          alwaysEnableSubtitles: ytAlwaysEnableSubtitles,
           showCdnCountry: ytShowCdnCountry,
           showBottomProgress: ytBottomProgressEnabled,
           bottomProgressHeight: clampNumber(ytBottomProgressHeight, 1, 20),
@@ -1698,6 +1703,37 @@
                   stroke-width="2"
                   d="M3 12h18M12 3a15 15 0 010 18M12 3a15 15 0 000 18"
                 />
+              </svg>
+            </div>
+          </ToggleItem>
+
+          <ToggleItem
+            title={t("yt_subtitle_always_enable")}
+            desc={t("yt_subtitle_always_enable_desc")}
+            checked={ytAlwaysEnableSubtitles}
+            iconColor="red"
+            disabled={!globalEnabled}
+            onClick={() =>
+              globalEnabled &&
+              (ytAlwaysEnableSubtitles = !ytAlwaysEnableSubtitles)}
+          >
+            <div
+              slot="icon"
+              class="w-full h-full flex items-center justify-center"
+            >
+              <svg
+                class="w-4 h-4"
+                fill="none"
+                stroke="currentColor"
+                viewBox="0 0 24 24"
+              >
+                <path
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  stroke-width="2"
+                  d="M4 6h16v12H4z"
+                />
+                <path stroke-linecap="round" stroke-width="2" d="M8 10h8M8 14h5" />
               </svg>
             </div>
           </ToggleItem>

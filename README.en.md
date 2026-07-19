@@ -163,6 +163,7 @@ When enabled, VidBoost hides YouTube's native subtitle layer and re-renders subt
 
 Currently supported:
 
+- Opens CC subtitles for each new video by default; this can be changed to retain the previous CC state
 - Follows the YouTube player's subtitle toggle
 - Custom font family, font size, weight, color, opacity, background, and border radius
 - Combines multiple outline / shadow / embossed effects
@@ -173,18 +174,13 @@ Currently supported:
     <img src="./assets/yt_subtitle_overlay.png" width="50%" alt="YouTube self-rendered subtitles" />
   </p>
 
-#### 5. Remember YouTube Subtitle State
+#### 5. Subtitle State for New Videos
 
 Reference: https://github.com/xlch88/YouTubeTweak
 
 YouTube's native subtitle toggle state is not very stable by default. After switching videos or channels, you often have to click CC again.
 
-When enabled, VidBoost remembers the native CC subtitle button state in the YouTube player and restores it automatically when you open a new video.
-
-Two memory scopes are supported:
-
-- Per channel: the default mode. Each channel saves its own subtitle state, with the global state as fallback when no channel record exists
-- Shared by all videos: all YouTube videos use the same subtitle toggle preference
+By default, VidBoost turns on the native CC subtitle button whenever you open a new video. You can turn this option off to remember the last CC state instead and restore it for the next video.
 
 This feature can be used independently and does not require the self-rendered subtitle feature above.
 
