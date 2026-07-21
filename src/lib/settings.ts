@@ -166,7 +166,7 @@ export const YT_MEMBER_BLOCK_SETTINGS_KEYS = [
 
 const DEFAULT_YT_SUBTITLE_EFFECT: YTSubtitleEffect = {
     type: 'outline',
-    size: 1.5,
+    size: 3.5,
     strength: 100
 };
 
@@ -204,7 +204,7 @@ export const DEFAULT_SETTINGS: Settings = {
         style: {
             fontScale: 140,
             fontWeight: 400,
-            color: '#FFFFFF',
+            color: '#EDEDED',
             textOpacity: 100,
             backgroundColor: '#000000',
             backgroundOpacity: 0,
