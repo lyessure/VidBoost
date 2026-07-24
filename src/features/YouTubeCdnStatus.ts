@@ -391,7 +391,7 @@ export class YouTubeCdnStatus implements Feature {
     }
 
     private isFeatureEnabled() {
-        return this.config.showCdnCountry === true;
+        return true;
     }
 
     private isFeatureActiveOnCurrentPage() {

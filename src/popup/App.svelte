@@ -55,11 +55,8 @@
   let autoPauseEnabled = DEFAULT_SETTINGS.ap_enabled;
 
   // New Config for YouTube Optimizer
-  let ytAlwaysUseOriginalAudio =
-    DEFAULT_SETTINGS.yt_config.alwaysUseOriginalAudio ?? false;
   let ytAlwaysEnableSubtitles =
     DEFAULT_SETTINGS.yt_config.alwaysEnableSubtitles ?? true;
-  let ytShowCdnCountry = DEFAULT_SETTINGS.yt_config.showCdnCountry ?? false;
   let ytBottomProgressEnabled =
     DEFAULT_SETTINGS.yt_config.showBottomProgress ?? false;
   let ytBottomProgressHeight =
@@ -1271,11 +1268,8 @@
       }
 
       if (res.yt_config) {
-        ytAlwaysUseOriginalAudio =
-          res.yt_config.alwaysUseOriginalAudio ?? false;
         ytAlwaysEnableSubtitles =
           res.yt_config.alwaysEnableSubtitles ?? true;
-        ytShowCdnCountry = res.yt_config.showCdnCountry ?? false;
         ytBottomProgressEnabled = res.yt_config.showBottomProgress ?? false;
         ytBottomProgressHeight = clampNumber(
           res.yt_config.bottomProgressHeight
@@ -1346,9 +1340,9 @@
         },
         bb_block_space: bbBlockSpace,
         yt_config: {
-          alwaysUseOriginalAudio: ytAlwaysUseOriginalAudio,
+          alwaysUseOriginalAudio: false,
           alwaysEnableSubtitles: ytAlwaysEnableSubtitles,
-          showCdnCountry: ytShowCdnCountry,
+          showCdnCountry: true,
           showBottomProgress: ytBottomProgressEnabled,
           bottomProgressHeight: clampNumber(ytBottomProgressHeight, 1, 20),
         },
@@ -1441,7 +1435,7 @@
 <svelte:window on:keydown={handleWindowKeydown} />
 
 <main
-  class="w-[360px] h-[600px] glass-card text-primary font-sans select-none overflow-hidden relative flex flex-col"
+  class="w-[360px] h-[540px] glass-card text-primary font-sans select-none overflow-hidden relative flex flex-col"
 >
   {#if currentView === "main"}
     <div
@@ -1449,27 +1443,30 @@
       in:fade={{ duration: 300, easing: quintOut }}
     >
       <!-- Header -->
-      <header class="relative z-10 px-5 pt-6 pb-4">
+      <header class="relative z-10 px-5 pt-3 pb-0">
         <div class="flex items-center justify-between mb-1">
           <div class="flex flex-col justify-center">
             <h1
-              class="text-2xl font-light tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-white/70 drop-shadow-sm"
+              class="text-xl font-light tracking-wide text-transparent bg-clip-text bg-gradient-to-r from-gray-900 to-gray-600 dark:from-white dark:to-white/70 drop-shadow-sm"
               style="font-family: 'Outfit', sans-serif;"
             >
               {t("title")}
             </h1>
+            <p class="mt-0.5 text-[10px] tracking-wide text-gray-400 dark:text-white/40">
+              build: 202607241313
+            </p>
           </div>
 
         </div>
       </header>
 
       <div
-        class="h-[1px] w-full bg-gradient-to-r from-transparent via-gray-200 dark:via-white/10 to-transparent mb-2"
+        class="h-[1px] w-full bg-gradient-to-r from-transparent via-gray-200 dark:via-white/10"
       ></div>
 
       <!-- Content -->
       <div
-        class="relative z-10 px-4 py-2 space-y-3 flex-1 overflow-y-auto no-scrollbar pb-6"
+        class="relative z-10 px-4 py-0 space-y-2 flex-1 overflow-y-auto no-scrollbar pb-0"
       >
         <!-- SECTION: GENERAL -->
         <SectionCard
@@ -1645,68 +1642,6 @@
           enabled={globalEnabled}
           onToggle={() => toggleSection("youtube")}
         >
-          <ToggleItem
-            title={t("yt_original_audio")}
-            desc={t("yt_original_audio_desc")}
-            checked={ytAlwaysUseOriginalAudio}
-            iconColor="red"
-            disabled={!globalEnabled}
-            onClick={() =>
-              globalEnabled &&
-              (ytAlwaysUseOriginalAudio = !ytAlwaysUseOriginalAudio)}
-          >
-            <div
-              slot="icon"
-              class="w-full h-full flex items-center justify-center"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M9 18V6l10-2v12"
-                />
-                <circle cx="6" cy="18" r="3" stroke-width="2" />
-                <circle cx="16" cy="16" r="3" stroke-width="2" />
-              </svg>
-            </div>
-          </ToggleItem>
-
-          <ToggleItem
-            title={t("yt_cdn_status")}
-            desc={t("yt_cdn_status_desc")}
-            checked={ytShowCdnCountry}
-            iconColor="red"
-            disabled={!globalEnabled}
-            onClick={() =>
-              globalEnabled && (ytShowCdnCountry = !ytShowCdnCountry)}
-          >
-            <div
-              slot="icon"
-              class="w-full h-full flex items-center justify-center"
-            >
-              <svg
-                class="w-4 h-4"
-                fill="none"
-                stroke="currentColor"
-                viewBox="0 0 24 24"
-              >
-                <circle cx="12" cy="12" r="9" stroke-width="2" />
-                <path
-                  stroke-linecap="round"
-                  stroke-linejoin="round"
-                  stroke-width="2"
-                  d="M3 12h18M12 3a15 15 0 010 18M12 3a15 15 0 000 18"
-                />
-              </svg>
-            </div>
-          </ToggleItem>
-
           <ToggleItem
             title={t("yt_subtitle_always_enable")}
             desc={t("yt_subtitle_always_enable_desc")}

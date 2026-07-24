@@ -55,8 +55,8 @@
 
 <div
   class="flex items-center justify-between rounded-lg hover:bg-black/5 dark:hover:bg-white/10 transition-colors group cursor-pointer"
-  class:p-2={!compact}
-  class:p-1.5={compact}
+  class:p-1.5={!compact}
+  class:p-1={compact}
   class:opacity-60={disabled}
   class:grayscale={disabled || !checked}
   role="button"
@@ -76,8 +76,8 @@
     <div
       class="shrink-0 rounded-[10px] flex items-center justify-center border transition-colors duration-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
       class:feature-icon-muted={iconMuted}
-      class:w-8={!compact}
-      class:h-8={!compact}
+      class:w-7={!compact}
+      class:h-7={!compact}
       class:w-6={compact}
       class:h-6={compact}
       style="

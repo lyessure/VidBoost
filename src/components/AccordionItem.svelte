@@ -53,16 +53,16 @@
         ? 'bg-indigo-500/5 dark:bg-indigo-500/10'
         : 'hover:bg-black/5 dark:hover:bg-white/10'}"
 >
-    <div class="flex items-center gap-2 p-1.5">
+    <div class="flex items-center gap-2 p-1">
         <button
             type="button"
-            class="flex min-w-0 flex-1 items-center gap-3 rounded-lg px-1 py-1.5 text-left outline-none transition-colors hover:bg-black/[0.03] focus-visible:ring-2 focus-visible:ring-blue-400/25 dark:hover:bg-white/[0.04]"
+            class="flex min-w-0 flex-1 items-center gap-2.5 rounded-lg px-1 py-1 text-left outline-none transition-colors hover:bg-black/[0.03] focus-visible:ring-2 focus-visible:ring-blue-400/25 dark:hover:bg-white/[0.04]"
             aria-expanded={isOpen}
             on:click={onToggleOpen}
         >
             <!-- Icon -->
             <div
-                class="w-8 h-8 shrink-0 rounded-[10px] flex items-center justify-center border transition-colors duration-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
+                class="w-7 h-7 shrink-0 rounded-[10px] flex items-center justify-center border transition-colors duration-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.35)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.08)]"
                 class:feature-icon-muted={iconMuted}
                 style="
             background-color: {iconPalette.background};
@@ -146,7 +146,7 @@
     </div>
 
     {#if isOpen}
-        <div class="px-2 pb-2 space-y-2" transition:slide|local>
+        <div class="px-1 pb-1 space-y-1" transition:slide|local>
             <slot name="content" />
         </div>
     {/if}

@@ -388,9 +388,9 @@ function applyFromSettings(res: Partial<Settings>) {
 
     const fastPauseMasterOn = settings.fast_pause_master !== false;
     const ytFastPauseOn = settings.yt_fast_pause !== false && fastPauseMasterOn;
-    const ytOriginalAudioOn = settings.yt_config.alwaysUseOriginalAudio === true;
+    const ytOriginalAudioOn = false;
     const ytSubtitleOn = true;
-    const ytCdnStatusOn = settings.yt_config.showCdnCountry === true;
+    const ytCdnStatusOn = true;
     const ytBottomProgressOn = settings.yt_config.showBottomProgress === true;
     const ytMemberBlockOn = settings.yt_member_block === true;
 

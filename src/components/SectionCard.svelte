@@ -41,7 +41,7 @@
   class:opacity-50={!enabled}
 >
   <button
-    class="w-full px-4 py-3 flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer outline-none"
+    class="w-full px-3 py-1.5 flex items-center justify-between hover:bg-black/5 dark:hover:bg-white/5 transition-colors cursor-pointer outline-none"
     on:click={onToggle}
   >
     <div class="flex items-center gap-2">
@@ -76,7 +76,7 @@
 
   {#if isOpen}
     <div
-      class="p-2 space-y-2 border-t border-black/5 dark:border-white/10"
+      class="p-1 space-y-1 border-t border-black/5 dark:border-white/10"
       transition:slide|local={{ duration: 300 }}
     >
       <slot />

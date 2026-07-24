@@ -1,7 +1,7 @@
 const strings = {
-    title: "VidBoost",
+    title: "VidBoots特调版",
     subtitle: "",
-    enhancer_title: "h5player",
+    enhancer_title: "倍速播放",
     enhancer_desc: "快捷的视频倍速调整",
     autopause_title: "自动暂停",
     autopause_desc: "智能暂停后台与非焦点视频",

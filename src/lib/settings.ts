@@ -166,7 +166,7 @@ export const YT_MEMBER_BLOCK_SETTINGS_KEYS = [
 
 const DEFAULT_YT_SUBTITLE_EFFECT: YTSubtitleEffect = {
     type: 'outline',
-    size: 3.5,
+    size: 5,
     strength: 100
 };
 
@@ -189,7 +189,7 @@ export const DEFAULT_SETTINGS: Settings = {
     yt_config: {
         alwaysUseOriginalAudio: false,
         alwaysEnableSubtitles: true,
-        showCdnCountry: false,
+        showCdnCountry: true,
         showBottomProgress: false,
         bottomProgressHeight: 2
     },
@@ -207,7 +207,7 @@ export const DEFAULT_SETTINGS: Settings = {
             color: '#EDEDED',
             textOpacity: 100,
             backgroundColor: '#000000',
-            backgroundOpacity: 0,
+            backgroundOpacity: 1,
             effects: [{ ...DEFAULT_YT_SUBTITLE_EFFECT }],
             borderRadius: 0,
             fontFamilyPreset: 'default',
