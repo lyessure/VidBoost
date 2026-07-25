@@ -285,6 +285,23 @@ function resolveTranslationLanguageCode(playerData: YouTubeSubtitlePlayerData) {
     }
 }
 
+function resolveSubtitleProcessingLanguage(
+    track: YouTubeSubtitleCaptionTrack,
+    playerData: YouTubeSubtitlePlayerData
+) {
+    return resolveTranslationLanguageCode(playerData) || track.languageCode || 'en';
+}
+
+function shouldUseConservativeSubtitleRefine(
+    track: YouTubeSubtitleCaptionTrack,
+    playerData: YouTubeSubtitlePlayerData
+) {
+    // A translated timedtext response contains target-language text but retains
+    // the source caption track's language and kind. Treating it as a human
+    // source-language track lets the generic optimizer collapse unrelated cues.
+    return track.kind === 'asr' || Boolean(resolveTranslationLanguageCode(playerData));
+}
+
 function buildTrackKey(videoId: string, track: YouTubeSubtitleCaptionTrack, playerData: YouTubeSubtitlePlayerData) {
     return `${videoId}:${track.languageCode}:${track.kind ?? ''}:${track.vssId}:${resolveTranslationLanguageCode(playerData) ?? ''}`;
 }
@@ -478,6 +495,7 @@ export class YouTubeSubtitleOverlay implements Feature {
     private currentRawFragments: SubtitleFragment[] = [];
     private currentTrackLanguage = 'en';
     private currentTrackKind = '';
+    private currentUsesConservativeRefine = false;
     private currentIndex = -1;
     private subtitleUnavailableVideoId = '';
     private loadFailureVideoId = '';
@@ -725,7 +743,7 @@ export class YouTubeSubtitleOverlay implements Feature {
             previousMergeDurationMs !== this.config.asrMergeDurationMs;
         if (
             mergeDurationChanged
-            && this.currentTrackKind === 'asr'
+            && this.currentUsesConservativeRefine
             && this.currentRawFragments.length > 0
         ) {
             this.currentFragments = refineAsrFragments(
@@ -888,7 +906,7 @@ export class YouTubeSubtitleOverlay implements Feature {
             track = loaded.track;
             playerData = loaded.playerData;
 
-            const fragments = this.processTrackFragments(loaded.fragments, track);
+            const fragments = this.processTrackFragments(loaded.fragments, track, playerData);
             if (fragments.length === 0) {
                 this.handleLoadFailure(expectedVideoId);
                 return;
@@ -901,8 +919,9 @@ export class YouTubeSubtitleOverlay implements Feature {
             this.currentVideoId = playerData.videoId;
             this.currentTrackKey = buildTrackKey(playerData.videoId, track, playerData);
             this.currentRawFragments = loaded.fragments;
-            this.currentTrackLanguage = track.languageCode || 'en';
+            this.currentTrackLanguage = resolveSubtitleProcessingLanguage(track, playerData);
             this.currentTrackKind = track.kind ?? '';
+            this.currentUsesConservativeRefine = shouldUseConservativeSubtitleRefine(track, playerData);
             this.currentFragments = fragments;
             this.currentIndex = -1;
             this.resetLoadFailureState(playerData.videoId);
@@ -967,18 +986,20 @@ export class YouTubeSubtitleOverlay implements Feature {
     ) {
         const url = buildSubtitleUrl(track, playerData, extractPotToken(track, playerData));
         const events = await fetchTimedTextEvents(url, signal);
-        return parseYouTubeSubtitleEvents(events, track.languageCode);
+        return parseYouTubeSubtitleEvents(events, resolveSubtitleProcessingLanguage(track, playerData));
     }
 
     private processTrackFragments(
         fragments: SubtitleFragment[],
-        track: YouTubeSubtitleCaptionTrack
+        track: YouTubeSubtitleCaptionTrack,
+        playerData: YouTubeSubtitlePlayerData
     ) {
-        const language = track.languageCode || 'en';
-        // ASR auto-captions: B+ refine (sentence split + adjacent merge).
-        // Human captions: sentence optimizer.
-        // This is the real production path — SubtitleController is not used by the overlay.
-        return track.kind === 'asr'
+        const language = resolveSubtitleProcessingLanguage(track, playerData);
+        // Auto-translated timedtext keeps the source track metadata, even though
+        // its text is in the target language. Use the same conservative path as
+        // ASR so a translated multi-sentence event is split instead of becoming a
+        // subtitle wall.
+        return shouldUseConservativeSubtitleRefine(track, playerData)
             ? refineAsrFragments(fragments, language, {
                 maxMergedDurationMs: this.config.asrMergeDurationMs
             })
@@ -1868,6 +1889,7 @@ export class YouTubeSubtitleOverlay implements Feature {
         this.currentRawFragments = [];
         this.currentTrackLanguage = 'en';
         this.currentTrackKind = '';
+        this.currentUsesConservativeRefine = false;
         this.currentIndex = -1;
     }
 

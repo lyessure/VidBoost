@@ -257,16 +257,13 @@ function joinText(left: string, right: string, isCJK: boolean): string {
   return (needsSpace ? `${left} ${right}` : `${left}${right}`).replace(/\s+/g, ' ').trim();
 }
 
-function wordCount(text: string): number {
-  return text.trim().split(/\s+/).filter(Boolean).length;
-}
-
 /**
  * Split a single fragment on internal strong sentence boundaries.
- * Timestamps are distributed by word-count ratio.
+ * Timestamps are distributed by text length, using character counts for CJK.
  */
 export function splitFragmentBySentencePunctuation(
-  fragment: SubtitleFragment
+  fragment: SubtitleFragment,
+  language = ''
 ): SubtitleFragment[] {
   const text = fragment.text.trim();
   if (!text || isNoiseTag(text) || isSign(text)) {
@@ -307,17 +304,24 @@ export function splitFragmentBySentencePunctuation(
     return [{ text, start: fragment.start, end: fragment.end }];
   }
 
-  const totalWords = parts.reduce((sum, p) => sum + Math.max(wordCount(p), 1), 0);
+  // CJK translations do not have whitespace-separated words. Weighting by word
+  // count would therefore give every sentence the same duration, even when one
+  // is much longer than the others.
+  const isCJK = isCJKLanguage(language);
+  const totalWeight = parts.reduce(
+    (sum, part) => sum + Math.max(getTextLength(part, isCJK), 1),
+    0
+  );
   const duration = Math.max(fragment.end - fragment.start, parts.length);
   let t = fragment.start;
   const result: SubtitleFragment[] = [];
 
   for (let i = 0; i < parts.length; i++) {
-    const w = Math.max(wordCount(parts[i]), 1);
+    const weight = Math.max(getTextLength(parts[i], isCJK), 1);
     const isLast = i === parts.length - 1;
     const slice = isLast
       ? fragment.end - t
-      : Math.max(1, Math.round((duration * w) / totalWords));
+      : Math.max(1, Math.round((duration * weight) / totalWeight));
     const end = isLast ? fragment.end : Math.min(fragment.end, t + slice);
     result.push({ text: parts[i], start: t, end: Math.max(end, t + 1) });
     t = end;
@@ -330,11 +334,12 @@ export function splitFragmentBySentencePunctuation(
  * Split all fragments that contain multiple sentences (punctuated ASR only).
  */
 export function splitBySentencePunctuation(
-  fragments: SubtitleFragment[]
+  fragments: SubtitleFragment[],
+  language = ''
 ): SubtitleFragment[] {
   const out: SubtitleFragment[] = [];
   for (const frag of fragments) {
-    out.push(...splitFragmentBySentencePunctuation(frag));
+    out.push(...splitFragmentBySentencePunctuation(frag, language));
   }
   // Fix accidental overlaps from rounding
   for (let i = 1; i < out.length; i++) {
@@ -545,7 +550,7 @@ export function refineAsrFragments(
   const punctuationPoor = isPunctuationPoor(fragments);
   const prepared = punctuationPoor
     ? fragments
-    : splitBySentencePunctuation(fragments);
+    : splitBySentencePunctuation(fragments, language);
 
   return mergeAsrFragments(prepared, language, {
     punctuationPoor,

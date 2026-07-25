@@ -87,6 +87,24 @@ describe('splitFragmentBySentencePunctuation', () => {
     expect(result).toHaveLength(1);
   });
 
+  it('splits a long translated Chinese cue and distributes time by character length', () => {
+    const frag: SubtitleFragment = {
+      text: '威源后面有两条路可以选择。这条沥青路是通往阿克赛的五七一号国道。往这边走。',
+      start: 139000,
+      end: 159000,
+    };
+
+    const result = splitFragmentBySentencePunctuation(frag, 'zh-CN');
+    expect(result.map(item => item.text)).toEqual([
+      '威源后面有两条路可以选择。',
+      '这条沥青路是通往阿克赛的五七一号国道。',
+      '往这边走。',
+    ]);
+    expect(result[0].end - result[0].start).toBeLessThan(result[1].end - result[1].start);
+    expect(result[0].start).toBe(frag.start);
+    expect(result[2].end).toBe(frag.end);
+  });
+
   it('leaves noise tags alone', () => {
     const frag: SubtitleFragment = {
       text: '[Music]',
@@ -259,6 +277,18 @@ describe('CJK', () => {
     const result = refineAsrFragments(input, 'zh-CN');
     expect(result).toHaveLength(1);
     expect(result[0].text).toBe('大家好欢迎来到我的频道');
+  });
+
+  it('does not keep multiple translated sentences in one long cue', () => {
+    const input: SubtitleFragment[] = [{
+      text: '威源后面有两条路可以选择。这条沥青路是通往阿克赛的五七一号国道。往这边走。',
+      start: 139000,
+      end: 159000,
+    }];
+
+    const result = refineAsrFragments(input, 'zh-CN', { maxMergedDurationMs: 1000 });
+    expect(result).toHaveLength(3);
+    expect(result.every(item => item.text.match(/。$/))).toBe(true);
   });
 });
 
