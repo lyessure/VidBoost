@@ -662,7 +662,10 @@ export class YouTubeSubtitleOverlay implements Feature {
         installYouTubeSubtitleOverlayBridge();
         this.unsubscribeVideo = this.videoCtrl.subscribe(() => {
             if (!this.enabled) return;
-            this.rebindVideo(this.videoCtrl.video);
+            // VideoController also observes YouTube's recommendation previews. Keep
+            // this feature bound to the video inside the main player instead of
+            // whichever video most recently emitted a play event.
+            this.rebindVideo(this.youtubeMainVideo());
             this.scheduleSync(150);
         });
 
@@ -802,7 +805,7 @@ export class YouTubeSubtitleOverlay implements Feature {
 
         installYouTubeSubtitleOverlayBridge();
         ensureYouTubeSubtitleOverlayScriptInjected();
-        this.rebindVideo(this.videoCtrl.video);
+        this.rebindVideo(this.youtubeMainVideo());
         this.bindNativeSubtitleButtonObserver();
 
         if (this.subtitleUnavailableVideoId === this.getCurrentUrlVideoId()) {
@@ -847,7 +850,7 @@ export class YouTubeSubtitleOverlay implements Feature {
             return;
         }
 
-        const video = this.videoCtrl.video;
+        const video = this.youtubeMainVideo();
         if (!video) {
             this.scheduleSync(250);
             return;
@@ -1901,7 +1904,7 @@ export class YouTubeSubtitleOverlay implements Feature {
         if (noticeKey === this.lastFallbackNoticeKey) return;
 
         this.lastFallbackNoticeKey = noticeKey;
-        this.osd.show('VidBoost 字幕渲染失败，已恢复 YouTube 原生字幕。', this.videoCtrl.video || undefined);
+        this.osd.show('VidBoost 字幕渲染失败，已恢复 YouTube 原生字幕。', this.youtubeMainVideo() || undefined);
     }
 
     private clearSubtitleState() {
@@ -1944,5 +1947,16 @@ export class YouTubeSubtitleOverlay implements Feature {
         return document.getElementById('movie_player')
             || document.querySelector<HTMLElement>('ytd-player #movie_player')
             || document.querySelector<HTMLElement>('#movie_player');
+    }
+
+    private youtubeMainVideo() {
+        const player = this.playerRoot();
+        if (!player) return null;
+
+        // Recommendation cards can create other visible/playing <video> elements
+        // on the watch page. The main player owns the subtitle clock and is the
+        // only video this overlay should follow.
+        return player.querySelector<HTMLVideoElement>('video.html5-main-video')
+            || player.querySelector<HTMLVideoElement>('video');
     }
 }
