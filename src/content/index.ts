@@ -1,6 +1,6 @@
 import { H5Enhancer } from '../features/H5Enhancer';
 import { AutoPause } from '../features/AutoPause';
-import { YouTubeFastPause } from '../features/YouTubeFastPause';
+import { GlobalDoubleClickFullscreenBlocker } from '../features/GlobalDoubleClickFullscreenBlocker';
 import { YouTubeMemberBlocker } from '../features/YouTubeMemberBlocker';
 import { YouTubeOriginalAudio } from '../features/YouTubeOriginalAudio';
 import { YouTubeCdnStatus } from '../features/YouTubeCdnStatus';
@@ -61,7 +61,7 @@ const h5Enhancer = createLazyFeature(
         () => youtubeCdnStatus.getRuntimeStatus()
     )
 );
-const youtubeFastPause = createLazyFeature(() => new YouTubeFastPause());
+const doubleClickFullscreenBlocker = createLazyFeature(() => new GlobalDoubleClickFullscreenBlocker());
 const youtubeMemberBlocker = createLazyFeature(() => new YouTubeMemberBlocker());
 const youtubeOriginalAudio = new YouTubeOriginalAudio();
 const youtubeBottomProgress = createLazyFeature(() => new YouTubeBottomProgress());
@@ -84,7 +84,7 @@ const autoPauseFeature = {
 const features = [
     h5Enhancer,
     autoPauseFeature,
-    youtubeFastPause,
+    doubleClickFullscreenBlocker,
     youtubeOriginalAudio,
     youtubeSubtitleOverlay,
     youtubeMemberBlocker,
@@ -133,7 +133,6 @@ function getLoopbackDebugPreset(): Partial<Settings> | null {
         h5_enabled: false,
         ap_enabled: false,
         bnd_enabled: false,
-        yt_fast_pause: false,
         fast_pause_master: false,
         bb_block_space: false,
         yt_member_block: false,
@@ -387,7 +386,6 @@ function applyFromSettings(res: Partial<Settings>) {
     const globalEnabled = true;
 
     const fastPauseMasterOn = settings.fast_pause_master !== false;
-    const ytFastPauseOn = settings.yt_fast_pause !== false && fastPauseMasterOn;
     const ytOriginalAudioOn = false;
     const ytSubtitleOn = true;
     const ytCdnStatusOn = true;
@@ -403,7 +401,7 @@ function applyFromSettings(res: Partial<Settings>) {
 
     setFeatureEnabled(0, settings.h5_enabled !== false);
     setFeatureEnabled(1, settings.ap_enabled !== false);
-    setFeatureEnabled(2, ytFastPauseOn);
+    setFeatureEnabled(2, fastPauseMasterOn);
     setFeatureEnabled(3, ytOriginalAudioOn);
     setFeatureEnabled(4, ytSubtitleOn);
     setFeatureEnabled(5, ytMemberBlockOn);

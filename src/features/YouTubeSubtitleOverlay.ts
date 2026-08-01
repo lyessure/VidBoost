@@ -793,6 +793,7 @@ export class YouTubeSubtitleOverlay implements Feature {
 
     private syncCurrentPage() {
         if (!this.enabled || !isSiteHost('youtube')) return;
+        if (this.loadAbortController) return;
 
         if (!this.isSupportedPage()) {
             this.handleNavigationStart();
@@ -1062,8 +1063,11 @@ export class YouTubeSubtitleOverlay implements Feature {
 
         if (
             response.data.videoId !== this.currentVideoId
-            || nextTrackKey !== this.currentTrackKey
             || this.currentFragments.length === 0
+            || (
+                nextTrackKey !== this.currentTrackKey
+                && !this.isTlangRemovedOnly(nextTrackKey, this.currentTrackKey)
+            )
         ) {
             void this.loadSubtitlesForCurrentPage(response.data);
         }
@@ -1826,6 +1830,24 @@ export class YouTubeSubtitleOverlay implements Feature {
 
     private isLoadActive(loadId: number, controller: AbortController) {
         return this.enabled && this.loadSerial === loadId && this.loadAbortController === controller && !controller.signal.aborted;
+    }
+
+    private isTlangRemovedOnly(nextKey: string, currentKey: string): boolean {
+        const lastSep = (k: string) => {
+            const i = k.lastIndexOf(':');
+            return i >= 0 ? i : -1;
+        };
+
+        const currentSep = lastSep(currentKey);
+        const nextSep = lastSep(nextKey);
+        if (currentSep < 0 || nextSep < 0) return false;
+
+        const currentTlang = currentKey.slice(currentSep + 1);
+        const nextTlang = nextKey.slice(nextSep + 1);
+
+        return currentKey.slice(0, currentSep) === nextKey.slice(0, nextSep)
+            && Boolean(currentTlang)
+            && !nextTlang;
     }
 
     private abortPendingLoad() {

@@ -282,3 +282,26 @@ export function eventHitsVideoSurface(
 
     return pointerElement === video || pointerElement.closest('video') === video;
 }
+
+/**
+ * Whether the pointer is over the rendered surface of any HTML5 video.
+ *
+ * Some players attach double-click fullscreen handling to an overlay rather
+ * than the <video> element, so target matching alone is not sufficient.
+ */
+export function eventHitsAnyVideoSurface(e: Event): boolean {
+    if (!(e instanceof MouseEvent)) return false;
+
+    return Array.from(document.querySelectorAll('video')).some((video) => {
+        const style = window.getComputedStyle(video);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+
+        const rect = video.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return false;
+
+        return e.clientX >= rect.left
+            && e.clientX <= rect.right
+            && e.clientY >= rect.top
+            && e.clientY <= rect.bottom;
+    });
+}

@@ -107,7 +107,6 @@ export type Settings = {
     ap_enabled: boolean;
     ap_allow_background: boolean;
     bnd_enabled: boolean;
-    yt_fast_pause: boolean;
     fast_pause_master: boolean;
     bb_block_space: boolean;
     bb_subtitle: BilibiliSubtitleConfig;
@@ -134,7 +133,6 @@ export const CONTENT_SETTINGS_KEYS = [
     'h5_enabled',
     'ap_enabled',
     'bnd_enabled',
-    'yt_fast_pause',
     'fast_pause_master',
     'bb_block_space',
     'bb_subtitle',
@@ -166,12 +164,12 @@ export const YT_MEMBER_BLOCK_SETTINGS_KEYS = [
 
 const DEFAULT_YT_SUBTITLE_EFFECT: YTSubtitleEffect = {
     type: 'outline',
-    size: 5,
+    size: 3.5,
     strength: 100
 };
 
 const YT_SUBTITLE_STYLE_REVISION_KEY = 'yt_subtitle_style_revision';
-const YT_SUBTITLE_STYLE_REVISION = 4;
+const YT_SUBTITLE_STYLE_REVISION = 5;
 
 export const DEFAULT_SETTINGS: Settings = {
     enabled: true,
@@ -179,7 +177,6 @@ export const DEFAULT_SETTINGS: Settings = {
     ap_enabled: true,
     ap_allow_background: true,
     bnd_enabled: true,
-    yt_fast_pause: true,
     fast_pause_master: true,
     bb_block_space: true,
     bb_subtitle: { enabled: false, targetMode: 'all', targets: [] },
@@ -202,12 +199,12 @@ export const DEFAULT_SETTINGS: Settings = {
             anchor: 'bottom'
         },
         style: {
-            fontScale: 140,
-            fontWeight: 400,
-            color: '#EDEDED',
+            fontScale: 130,
+            fontWeight: 700,
+            color: '#FFFFFF',
             textOpacity: 100,
             backgroundColor: '#000000',
-            backgroundOpacity: 1,
+            backgroundOpacity: 0,
             effects: [{ ...DEFAULT_YT_SUBTITLE_EFFECT }],
             borderRadius: 0,
             fontFamilyPreset: 'default',

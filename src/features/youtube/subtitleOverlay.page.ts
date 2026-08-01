@@ -56,7 +56,14 @@ function cacheTimedtextUrl(url: string) {
         const parsedUrl = new URL(url);
         const videoId = parsedUrl.searchParams.get('v');
         if (!videoId) return;
-        timedtextUrlCache.set(videoId, url);
+
+        const hasTlang = parsedUrl.searchParams.has('tlang');
+
+        if (hasTlang) {
+            timedtextUrlCache.set(videoId, url);
+        } else if (!timedtextUrlCache.has(videoId)) {
+            timedtextUrlCache.set(videoId, url);
+        }
     } catch {
         // ignore malformed urls
     }

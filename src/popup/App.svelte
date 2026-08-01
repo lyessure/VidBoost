@@ -816,11 +816,9 @@
     editingValue = "";
   }
 
-  // Fast Pause Config
+  // Global double-click fullscreen setting
   let bndEnabled = DEFAULT_SETTINGS.bnd_enabled; // Bilibili
-  let ytFastPause = DEFAULT_SETTINGS.yt_fast_pause; // YouTube
-  let fastPauseMaster = DEFAULT_SETTINGS.fast_pause_master; // Master Switch (visual only, derived or controls both)
-  let fastPauseOpen = false; // Inline accordion state
+  let fastPauseMaster = DEFAULT_SETTINGS.fast_pause_master;
 
   // Navigation
   let currentView = "main";
@@ -1220,7 +1218,6 @@
       autoPauseEnabled = res.ap_enabled;
 
       bndEnabled = res.bnd_enabled;
-      ytFastPause = res.yt_fast_pause;
       fastPauseMaster = res.fast_pause_master;
       if (res.bb_subtitle) {
         bbSubtitleEnabled = res.bb_subtitle.enabled ?? false;
@@ -1325,7 +1322,6 @@
         h5_enabled: h5Enabled,
         ap_enabled: autoPauseEnabled,
         bnd_enabled: bndEnabled,
-        yt_fast_pause: ytFastPause,
         fast_pause_master: fastPauseMaster,
         bb_subtitle: {
           enabled: bbSubtitleEnabled,
@@ -1535,16 +1531,14 @@
             </div>
           </ToggleItem>
 
-          <!-- Fast Pause Accordion -->
-          <AccordionItem
+          <!-- Global double-click fullscreen blocker -->
+          <ToggleItem
             title={t("fast_pause_master")}
             desc={t("fast_pause_desc")}
             iconColor="indigo"
-            isOpen={fastPauseOpen}
-            masterChecked={fastPauseMaster}
+            checked={fastPauseMaster}
             disabled={!globalEnabled}
-            onToggleOpen={() => (fastPauseOpen = !fastPauseOpen)}
-            onToggleMaster={() =>
+            onClick={() =>
               globalEnabled && (fastPauseMaster = !fastPauseMaster)}
           >
             <div
@@ -1564,74 +1558,7 @@
                 /></svg
               >
             </div>
-            <div slot="content" class="space-y-1">
-              {#if false}
-              <!-- Bilibili -->
-              <ToggleItem
-                title="Bilibili"
-                checked={bndEnabled}
-                iconColor="indigo"
-                compact={true}
-                disabled={!globalEnabled || !fastPauseMaster}
-                onClick={() =>
-                  globalEnabled &&
-                  fastPauseMaster &&
-                  (bndEnabled = !bndEnabled)}
-              >
-                <div
-                  slot="icon"
-                  class="w-full h-full flex items-center justify-center"
-                >
-                  <!-- Bilibili Icon -->
-                  <svg
-                    class="w-4 h-4"
-                    viewBox="0 0 24 24"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      clip-rule="evenodd"
-                      d="M4.977 3.561a1.31 1.31 0 111.818-1.884l2.828 2.728c.08.078.149.163.205.254h4.277a1.32 1.32 0 01.205-.254l2.828-2.728a1.31 1.31 0 011.818 1.884L17.82 4.66h.848A5.333 5.333 0 0124 9.992v7.34a5.333 5.333 0 01-5.333 5.334H5.333A5.333 5.333 0 010 17.333V9.992a5.333 5.333 0 015.333-5.333h.781L4.977 3.56zm.356 3.67a2.667 2.667 0 00-2.666 2.667v7.529a2.667 2.667 0 002.666 2.666h13.334a2.667 2.667 0 002.666-2.666v-7.53a2.667 2.667 0 00-2.666-2.666H5.333zm1.334 5.192a1.333 1.333 0 112.666 0v1.192a1.333 1.333 0 11-2.666 0v-1.192zM16 11.09c-.736 0-1.333.597-1.333 1.333v1.192a1.333 1.333 0 102.666 0v-1.192c0-.736-.597-1.333-1.333-1.333z"
-                      fill="currentColor"
-                      fill-rule="evenodd"
-                    ></path>
-                  </svg>
-                </div>
-              </ToggleItem>
-              {/if}
-              <!-- YouTube -->
-              <ToggleItem
-                title="YouTube"
-                checked={ytFastPause}
-                iconColor="indigo"
-                compact={true}
-                disabled={!globalEnabled || !fastPauseMaster}
-                onClick={() =>
-                  globalEnabled &&
-                  fastPauseMaster &&
-                  (ytFastPause = !ytFastPause)}
-              >
-                <div
-                  slot="icon"
-                  class="w-full h-full flex items-center justify-center"
-                >
-                  <svg
-                    class="w-4 h-4"
-                    viewBox="0 0 28.57 20"
-                    xmlns="http://www.w3.org/2000/svg"
-                  >
-                    <path
-                      d="M27.9727 3.12324C27.6435 1.89323 26.6768 0.926623 25.4468 0.597366C23.2197 2.24288e-07 14.285 0 14.285 0C14.285 0 5.35042 2.24288e-07 3.12323 0.597366C1.89323 0.926623 0.926623 1.89323 0.597366 3.12324C2.24288e-07 5.35042 0 10 0 10C0 10 2.24288e-07 14.6496 0.597366 16.8768C0.926623 18.1068 1.89323 19.0734 3.12323 19.4026C5.35042 20 14.285 20 14.285 20C14.285 20 23.2197 20 25.4468 19.4026C26.6768 19.0734 27.6435 18.1068 27.9727 16.8768C28.5701 14.6496 28.5701 10 28.5701 10C28.5701 10 28.5677 5.35042 27.9727 3.12324Z"
-                      fill="currentColor"
-                    ></path>
-                    <path
-                      d="M11.4253 14.2854L18.8477 10.0004L11.4253 5.71533V14.2854Z"
-                      fill="white"
-                    ></path>
-                  </svg>
-                </div>
-              </ToggleItem>
-            </div>
-          </AccordionItem>
+          </ToggleItem>
         </SectionCard>
 
         <!-- SECTION: YOUTUBE -->
