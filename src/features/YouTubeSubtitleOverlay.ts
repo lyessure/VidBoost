@@ -462,6 +462,7 @@ async function fetchTimedTextEvents(url: string, signal: AbortSignal) {
 export type YouTubeSubtitleRuntimeStatus = {
     configuredEnabled: boolean;
     nativeSubtitleEnabled: boolean | null;
+    available: boolean;
     overlayActive: boolean;
     loading: boolean;
     unavailable: boolean;
@@ -768,6 +769,7 @@ export class YouTubeSubtitleOverlay implements Feature {
         return {
             configuredEnabled: this.config.enabled,
             nativeSubtitleEnabled: this.readNativeSubtitleButtonState(),
+            available: this.currentVideoId === this.getCurrentUrlVideoId() && this.currentFragments.length > 0,
             overlayActive: Boolean(this.overlayBox && this.nativeHidden && this.currentFragments.length > 0),
             loading: this.loadAbortController !== null,
             unavailable: this.subtitleUnavailableVideoId === this.getCurrentUrlVideoId(),

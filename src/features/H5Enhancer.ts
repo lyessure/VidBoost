@@ -227,15 +227,43 @@ export class H5Enhancer implements Feature {
         const video = this.activeVideo ?? this.videoCtrl.video;
         const subtitle = this.getSubtitleRuntimeStatus();
         const cdn = this.getCdnRuntimeStatus();
-        const subtitleState = subtitle.loading
-            ? '加载中'
-            : subtitle.unavailable
-                ? '当前视频无字幕'
+        const cdnCountry = !cdn.enabled
+            ? '未开启'
+            : cdn.countryCode
+                ? `${cdn.countryName} (${cdn.countryCode})`
+                : '获取中';
+
+        const entries: Array<[string, string]> = [
+            ['当前倍速', `${rate.toFixed(2)}x`],
+            ['默认倍速', `${this.config.maxSpeed.toFixed(2)}x`],
+            ['播放状态', video?.paused ? '已暂停' : '播放中'],
+            ['CDN 国家', cdnCountry]
+        ];
+
+        if (subtitle.loading) {
+            return [...entries, ['字幕可用性', '正在检测字幕']];
+        }
+
+        if (subtitle.unavailable) {
+            return [...entries, ['字幕可用性', '本视频没有可用字幕']];
+        }
+
+        if (!subtitle.available) {
+            const status = !subtitle.configuredEnabled
+                ? '自定义字幕功能未启用'
+                : subtitle.nativeSubtitleEnabled === false
+                    ? '播放器字幕已关闭'
+                    : '正在获取字幕';
+            return [...entries, ['字幕状态', status]];
+        }
+
+        const subtitleState = !subtitle.configuredEnabled
+            ? '自定义字幕未启用'
+            : subtitle.nativeSubtitleEnabled === false
+                ? '请在播放器中开启字幕'
                 : subtitle.overlayActive
-                    ? '正在渲染'
-                    : subtitle.configuredEnabled
-                        ? '等待字幕开启'
-                        : '未启用';
+                    ? '正在显示'
+                    : '已就绪';
         const nativeSubtitleState = subtitle.nativeSubtitleEnabled === null
             ? '未识别'
             : subtitle.nativeSubtitleEnabled ? '开启' : '关闭';
@@ -243,17 +271,10 @@ export class H5Enhancer implements Feature {
         const currentFragment = subtitle.currentFragmentIndex >= 0
             ? `${subtitle.currentFragmentIndex + 1} / ${subtitle.processedFragmentCount}`
             : '无';
-        const cdnCountry = !cdn.enabled
-            ? '未开启'
-            : cdn.countryCode
-                ? `${cdn.countryName} (${cdn.countryCode})`
-                : '获取中';
 
         return [
-            ['当前倍速', `${rate.toFixed(2)}x`],
-            ['默认倍速', `${this.config.maxSpeed.toFixed(2)}x`],
-            ['播放状态', video?.paused ? '已暂停' : '播放中'],
-            ['CDN 国家', cdnCountry],
+            ...entries,
+            ['字幕可用性', '已检测到字幕'],
             ['自定义字幕', subtitleState],
             ['原生字幕开关', nativeSubtitleState],
             ['字幕轨道', `${subtitle.trackLanguage} · ${trackType}`],
