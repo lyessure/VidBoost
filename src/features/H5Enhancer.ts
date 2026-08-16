@@ -25,7 +25,6 @@ export class H5Enhancer implements Feature {
     private readonly boundHandleRateChange = this.handleRateChange.bind(this);
     private readonly boundStartTitleObserver = this.startTitleObserver.bind(this);
     private readonly boundApplyDefaultSpeed = this.applyDefaultSpeedForVideo.bind(this);
-    private readonly boundHandlePlaybackInfoMouseDown = this.handlePlaybackInfoMouseDown.bind(this);
     private readonly boundHandlePlaybackInfoKeydown = this.handlePlaybackInfoKeydown.bind(this);
 
     private config: H5Config = {
@@ -163,13 +162,13 @@ export class H5Enhancer implements Feature {
         nextBadge.type = 'button';
         nextBadge.dataset.vbSpeedTitleBadge = '';
         nextBadge.setAttribute('aria-label', '查看播放与字幕参数');
-        nextBadge.title = '点击查看播放与字幕参数';
+        nextBadge.title = '悬停查看播放与字幕参数';
         this.setSpeedBadgeContent(nextBadge, `倍速 ${text}`);
-        nextBadge.style.cssText = 'display:inline-flex;align-items:center;margin-right:10px;padding:3px 8px;color:currentColor;background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:6px;font:600 12px/1 Roboto,Arial,sans-serif;opacity:.8;vertical-align:middle;white-space:nowrap;cursor:pointer';
-        nextBadge.addEventListener('click', (event) => {
-            event.stopPropagation();
-            this.togglePlaybackInfoPopover(nextBadge);
+        nextBadge.style.cssText = 'display:inline-flex;align-items:center;margin-right:10px;padding:3px 8px;color:currentColor;background:rgba(127,127,127,.12);border:1px solid rgba(127,127,127,.25);border-radius:6px;font:600 12px/1 Roboto,Arial,sans-serif;opacity:.8;vertical-align:middle;white-space:nowrap;cursor:help';
+        nextBadge.addEventListener('mouseenter', (event) => {
+            this.openPlaybackInfoPopover(event.clientX, event.clientY);
         });
+        nextBadge.addEventListener('mouseleave', () => this.closePlaybackInfoPopover());
         nextBadge.addEventListener('mousedown', (event) => event.stopPropagation());
         title.insertBefore(nextBadge, title.firstChild);
     }
@@ -186,17 +185,13 @@ export class H5Enhancer implements Feature {
         badge.replaceChildren(icon, label);
     }
 
-    private togglePlaybackInfoPopover(anchor: HTMLElement) {
-        if (this.playbackInfoPopover) {
-            this.closePlaybackInfoPopover();
-            return;
-        }
-
+    private openPlaybackInfoPopover(pointerX: number, pointerY: number) {
+        this.closePlaybackInfoPopover();
         const popover = document.createElement('div');
         popover.dataset.vbPlaybackInfoPopover = '';
         popover.setAttribute('role', 'dialog');
         popover.setAttribute('aria-label', '播放与字幕参数');
-        popover.style.cssText = 'position:fixed;z-index:2147483647;width:260px;padding:12px;color:#1f2937;background:#fff;border:1px solid rgba(71,85,105,.24);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.18);font:13px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
+        popover.style.cssText = 'position:fixed;z-index:2147483647;width:260px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);box-sizing:border-box;overflow:auto;padding:12px;color:#1f2937;background:#fff;border:1px solid rgba(71,85,105,.24);border-radius:8px;box-shadow:0 10px 28px rgba(15,23,42,.18);font:13px/1.5 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif';
 
         const title = document.createElement('div');
         title.textContent = '播放与字幕参数';
@@ -216,9 +211,8 @@ export class H5Enhancer implements Feature {
         });
         popover.append(details);
         document.body.append(popover);
-        this.positionPlaybackInfoPopover(anchor, popover);
+        this.positionPlaybackInfoPopover(popover, pointerX, pointerY);
         this.playbackInfoPopover = popover;
-        document.addEventListener('mousedown', this.boundHandlePlaybackInfoMouseDown);
         document.addEventListener('keydown', this.boundHandlePlaybackInfoKeydown);
     }
 
@@ -286,23 +280,22 @@ export class H5Enhancer implements Feature {
         ];
     }
 
-    private positionPlaybackInfoPopover(anchor: HTMLElement, popover: HTMLElement) {
-        const rect = (this.activeVideo ?? this.videoCtrl.video ?? anchor).getBoundingClientRect();
+    private positionPlaybackInfoPopover(popover: HTMLElement, pointerX: number, pointerY: number) {
         const margin = 8;
-        const left = Math.min(
-            Math.max(margin, rect.left + (rect.width - popover.offsetWidth) / 2),
-            window.innerWidth - popover.offsetWidth - margin
-        );
-        const top = Math.min(
-            Math.max(margin, rect.top + (rect.height - popover.offsetHeight) / 2),
-            window.innerHeight - popover.offsetHeight - margin
-        );
+        const horizontalGap = 12;
+        const verticalGap = 4;
+        const maxLeft = Math.max(margin, window.innerWidth - popover.offsetWidth - margin);
+        const maxTop = Math.max(margin, window.innerHeight - popover.offsetHeight - margin);
+        let left = pointerX + horizontalGap;
+        let top = pointerY + verticalGap;
+
+        if (left > maxLeft) left = pointerX - popover.offsetWidth - horizontalGap;
+        if (top > maxTop) top = pointerY - popover.offsetHeight - verticalGap;
+
+        left = Math.min(Math.max(margin, left), maxLeft);
+        top = Math.min(Math.max(margin, top), maxTop);
         popover.style.left = `${left}px`;
         popover.style.top = `${top}px`;
-    }
-
-    private handlePlaybackInfoMouseDown() {
-        this.closePlaybackInfoPopover();
     }
 
     private handlePlaybackInfoKeydown(event: KeyboardEvent) {
@@ -312,7 +305,6 @@ export class H5Enhancer implements Feature {
     private closePlaybackInfoPopover() {
         this.playbackInfoPopover?.remove();
         this.playbackInfoPopover = null;
-        document.removeEventListener('mousedown', this.boundHandlePlaybackInfoMouseDown);
         document.removeEventListener('keydown', this.boundHandlePlaybackInfoKeydown);
     }
 
