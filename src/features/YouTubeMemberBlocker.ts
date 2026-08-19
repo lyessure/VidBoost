@@ -14,6 +14,9 @@ import {
     MEMBER_COMMERCE_BADGE_CLASS_NAMES,
     MEMBER_COMMERCE_ICON_SELECTORS,
     MEMBER_MOBILE_BADGE_DATA_TYPE,
+    YOUTUBE_HOME_AD_CARD_SELECTORS,
+    YOUTUBE_HOME_AD_FAST_SELECTORS,
+    YOUTUBE_HOME_AD_MARKER_TAG_NAMES,
     getFastMembershipSelectorsForMode
 } from './youtube/memberSelectorMatrix';
 import {
@@ -27,7 +30,8 @@ type CardDecision = 'hide' | 'show' | 'pending';
  * YouTubeMemberBlocker
  *
  * Hides "Members only" video cards from YouTube feeds (homepage,
- * search, subscriptions, channel pages and sidebar suggestions).
+ * search, subscriptions, channel pages and sidebar suggestions), and
+ * hides ad cards from the YouTube homepage.
  *
  * Supports three modes:
  *   - 'all'       – hide every Members-only card
@@ -43,6 +47,7 @@ export class YouTubeMemberBlocker implements Feature {
     private observerManager = new ObserverManager('yt-member-blocker');
     private fastHideStyleEl: HTMLStyleElement | null = null;
     private hiddenCards: Set<HTMLElement> = new Set();
+    private hiddenAdCards: Set<HTMLElement> = new Set();
     private delayedScanTimer: ReturnType<typeof setTimeout> | null = null;
     private observerInitTimer: ReturnType<typeof setTimeout> | null = null;
     private navigateHandler: (() => void) | null = null;
@@ -51,6 +56,8 @@ export class YouTubeMemberBlocker implements Feature {
     private static readonly PROCESSED_ATTR = 'data-vb-member-checked';
     private static readonly HIDDEN_ATTR = 'data-vb-member-hidden';
     private static readonly ALLOW_ATTR = 'data-vb-member-allow';
+    private static readonly AD_PROCESSED_ATTR = 'data-vb-ad-checked';
+    private static readonly AD_HIDDEN_ATTR = 'data-vb-ad-hidden';
     private static readonly OBSERVER_SCOPE = 'spa';
     private static readonly PAGE_OBSERVER_NAME = 'dom';
 
@@ -79,6 +86,7 @@ export class YouTubeMemberBlocker implements Feature {
         // after the new page DOM is ready).
         this.navigateHandler = () => {
             this.restoreAll();
+            this.refreshFastHideStyle();
             this.scanPage();
             // Delayed rescan for the new page's badges too
             if (this.delayedScanTimer) clearTimeout(this.delayedScanTimer);
@@ -167,6 +175,39 @@ export class YouTubeMemberBlocker implements Feature {
                 }
             });
         }
+
+        this.scanHomepageAds();
+    }
+
+    private isYouTubeHomepage(): boolean {
+        const path = window.location.pathname.replace(/\/+$/, '') || '/';
+        return path === '/' || path === '/index.html' || path === '/feed/home';
+    }
+
+    private scanHomepageAds() {
+        if (!this.isYouTubeHomepage()) return;
+
+        for (const cardSel of YOUTUBE_HOME_AD_CARD_SELECTORS) {
+            const cards = document.querySelectorAll<HTMLElement>(cardSel);
+            cards.forEach(card => {
+                if (card.hasAttribute(YouTubeMemberBlocker.AD_PROCESSED_ATTR)) return;
+                if (!this.hasHomepageAdMarker(card)) return;
+
+                const adCard = this.resolveAdCard(card);
+                adCard.setAttribute(YouTubeMemberBlocker.AD_PROCESSED_ATTR, '1');
+                this.hideAdCard(adCard);
+            });
+        }
+    }
+
+    private hasHomepageAdMarker(card: HTMLElement): boolean {
+        return this.deepQuerySelector(card, el => (
+            YOUTUBE_HOME_AD_MARKER_TAG_NAMES.includes(el.tagName.toLowerCase())
+        ));
+    }
+
+    private resolveAdCard(element: HTMLElement): HTMLElement {
+        return element.closest('ytd-rich-item-renderer, ytm-rich-item-renderer') ?? element;
     }
 
     /**
@@ -229,28 +270,30 @@ export class YouTubeMemberBlocker implements Feature {
 
     private buildFastHideCss(): string {
         const membershipCardSelectors = getFastMembershipSelectorsForMode(this.mode);
-        if (membershipCardSelectors.length === 0) return '';
+        const selectors: string[] = [];
 
         if (this.mode === 'all') {
-            return `${membershipCardSelectors.join(',\n')} { display: none !important; }`;
-        }
-
-        if (this.mode === 'allowlist') {
+            selectors.push(...membershipCardSelectors);
+        } else if (this.mode === 'allowlist') {
             const hideUnlessAllowed = membershipCardSelectors
                 .map(sel => `${sel}:not([${YouTubeMemberBlocker.ALLOW_ATTR}])`);
-            return `${hideUnlessAllowed.join(',\n')} { display: none !important; }`;
-        }
-
-        const blockedSelectors: string[] = [];
-        for (const sel of membershipCardSelectors) {
-            for (const entry of this.blocklist) {
-                const channelSelector = this.channelEntryToAnchorSelector(entry);
-                if (!channelSelector) continue;
-                blockedSelectors.push(`${sel}:has(${channelSelector}):not([${YouTubeMemberBlocker.ALLOW_ATTR}])`);
+            selectors.push(...hideUnlessAllowed);
+        } else {
+            for (const sel of membershipCardSelectors) {
+                for (const entry of this.blocklist) {
+                    const channelSelector = this.channelEntryToAnchorSelector(entry);
+                    if (!channelSelector) continue;
+                    selectors.push(`${sel}:has(${channelSelector}):not([${YouTubeMemberBlocker.ALLOW_ATTR}])`);
+                }
             }
         }
-        if (blockedSelectors.length === 0) return '';
-        return `${blockedSelectors.join(',\n')} { display: none !important; }`;
+
+        if (this.isYouTubeHomepage()) {
+            selectors.push(...YOUTUBE_HOME_AD_FAST_SELECTORS);
+        }
+
+        if (selectors.length === 0) return '';
+        return `${selectors.join(',\n')} { display: none !important; }`;
     }
 
     private channelEntryToAnchorSelector(entry: string): string | null {
@@ -358,6 +401,12 @@ export class YouTubeMemberBlocker implements Feature {
         this.hiddenCards.add(card);
     }
 
+    private hideAdCard(card: HTMLElement) {
+        card.style.display = 'none';
+        card.setAttribute(YouTubeMemberBlocker.AD_HIDDEN_ATTR, '1');
+        this.hiddenAdCards.add(card);
+    }
+
     private showCard(card: HTMLElement) {
         // CSS fast-hide rules for allowlist/blocklist opt out cards marked as allow.
         if (this.mode === 'allowlist' || this.mode === 'blocklist') {
@@ -378,12 +427,22 @@ export class YouTubeMemberBlocker implements Feature {
         });
         this.hiddenCards.clear();
 
+        this.hiddenAdCards.forEach(card => {
+            card.style.display = '';
+            card.removeAttribute(YouTubeMemberBlocker.AD_HIDDEN_ATTR);
+            card.removeAttribute(YouTubeMemberBlocker.AD_PROCESSED_ATTR);
+        });
+        this.hiddenAdCards.clear();
+
         // Also clean up processed markers on non-hidden cards
         document.querySelectorAll(`[${YouTubeMemberBlocker.PROCESSED_ATTR}]`).forEach(el => {
             el.removeAttribute(YouTubeMemberBlocker.PROCESSED_ATTR);
         });
         document.querySelectorAll(`[${YouTubeMemberBlocker.ALLOW_ATTR}]`).forEach(el => {
             el.removeAttribute(YouTubeMemberBlocker.ALLOW_ATTR);
+        });
+        document.querySelectorAll(`[${YouTubeMemberBlocker.AD_PROCESSED_ATTR}]`).forEach(el => {
+            el.removeAttribute(YouTubeMemberBlocker.AD_PROCESSED_ATTR);
         });
     }
 

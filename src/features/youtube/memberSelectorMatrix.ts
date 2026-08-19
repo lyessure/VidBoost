@@ -41,6 +41,53 @@ export const MEMBER_COMMERCE_ICON_SELECTORS = Object.freeze([
 ]);
 export const MEMBER_MOBILE_BADGE_DATA_TYPE = 'BADGE_STYLE_TYPE_MEMBERS_ONLY';
 
+export const YOUTUBE_HOME_AD_CARD_SELECTORS = Object.freeze([
+    'ytd-rich-item-renderer',
+    'ytd-in-feed-ad-layout-renderer',
+    'ytd-promoted-sparkles-web-renderer',
+    'ytd-promoted-video-renderer',
+    'ytd-compact-promoted-video-renderer',
+    'ytm-rich-item-renderer',
+    'ytm-in-feed-ad-layout-renderer',
+    'ytm-promoted-sparkles-web-renderer',
+    'ytm-promoted-video-renderer',
+    'ytm-compact-promoted-video-renderer'
+]);
+
+export const YOUTUBE_HOME_AD_MARKER_TAG_NAMES = Object.freeze([
+    'ytd-ad-slot-renderer',
+    'ytd-in-feed-ad-layout-renderer',
+    'ytd-promoted-sparkles-web-renderer',
+    'ytd-promoted-video-renderer',
+    'ytd-compact-promoted-video-renderer',
+    'ytm-ad-slot-renderer',
+    'ytm-in-feed-ad-layout-renderer',
+    'ytm-promoted-sparkles-web-renderer',
+    'ytm-promoted-video-renderer',
+    'ytm-compact-promoted-video-renderer'
+]);
+
+export const YOUTUBE_HOME_AD_FAST_SELECTORS = Object.freeze([
+    'ytd-rich-item-renderer:has(ytd-ad-slot-renderer)',
+    'ytd-rich-item-renderer:has(ytd-in-feed-ad-layout-renderer)',
+    'ytd-rich-item-renderer:has(ytd-promoted-sparkles-web-renderer)',
+    'ytd-rich-item-renderer:has(ytd-promoted-video-renderer)',
+    'ytd-rich-item-renderer:has(ytd-compact-promoted-video-renderer)',
+    'ytd-in-feed-ad-layout-renderer',
+    'ytd-promoted-sparkles-web-renderer',
+    'ytd-promoted-video-renderer',
+    'ytd-compact-promoted-video-renderer',
+    'ytm-rich-item-renderer:has(ytm-ad-slot-renderer)',
+    'ytm-rich-item-renderer:has(ytm-in-feed-ad-layout-renderer)',
+    'ytm-rich-item-renderer:has(ytm-promoted-sparkles-web-renderer)',
+    'ytm-rich-item-renderer:has(ytm-promoted-video-renderer)',
+    'ytm-rich-item-renderer:has(ytm-compact-promoted-video-renderer)',
+    'ytm-in-feed-ad-layout-renderer',
+    'ytm-promoted-sparkles-web-renderer',
+    'ytm-promoted-video-renderer',
+    'ytm-compact-promoted-video-renderer'
+]);
+
 function dedupeSelectors(selectors: string[]): string[] {
     return Array.from(new Set(selectors));
 }
