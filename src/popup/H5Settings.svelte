@@ -13,7 +13,9 @@
 
     $: t = (key: I18nKey) => i18n(key);
 
-    const SPEED_PRESETS = [1.0, 1.5, 2.0, 2.5, 3.0];
+    const MIN_SPEED = 0.25;
+    const MAX_SPEED = 6.0;
+    const SPEED_STEP = 0.01;
 
     let maxSpeed = 3.0;
     let loaded = false;
@@ -24,7 +26,7 @@
     onMount(() => {
         getSettings(["h5_config"]).then((res) => {
             const conf = res.h5_config || {};
-            maxSpeed = conf.maxSpeed ?? DEFAULT_SETTINGS.h5_config.maxSpeed!;
+            selectSpeed(conf.maxSpeed ?? DEFAULT_SETTINGS.h5_config.maxSpeed!);
             loaded = true;
         });
     });
@@ -63,8 +65,14 @@
     }
 
     function selectSpeed(speed: number) {
-        maxSpeed = speed;
+        maxSpeed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed));
     }
+
+    function handleSpeedInput(event: Event) {
+        selectSpeed(Number((event.currentTarget as HTMLInputElement).value));
+    }
+
+    $: speedProgress = ((maxSpeed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)) * 100;
 </script>
 
 <div class="h-full flex flex-col">
@@ -110,18 +118,42 @@
                 </h3>
             </div>
             <div class="glass-panel rounded-xl overflow-hidden p-3">
-                <div class="grid grid-cols-5 gap-2">
-                    {#each SPEED_PRESETS as speed}
-                        <button
-                            class="py-2 px-1 rounded-xl text-sm font-medium transition-all cursor-pointer
-                                {maxSpeed === speed
-                                    ? 'bg-blue-500 text-white shadow-lg shadow-blue-500/30 scale-105'
-                                    : 'bg-black/5 dark:bg-white/10 text-gray-700 dark:text-white/70 hover:bg-black/10 dark:hover:bg-white/20'}"
-                            on:click={() => selectSpeed(speed)}
-                        >
-                            {speed}x
-                        </button>
-                    {/each}
+                <div class="flex items-baseline justify-between px-1">
+                    <span class="text-[10px] text-gray-500 dark:text-white/45">当前默认倍速</span>
+                    <output class="text-2xl font-semibold tracking-tight text-blue-500 tabular-nums">
+                        {maxSpeed.toFixed(2)}x
+                    </output>
+                </div>
+                <div class="mt-3 px-1">
+                    <input
+                        class="speed-slider"
+                        type="range"
+                        min={MIN_SPEED}
+                        max={MAX_SPEED}
+                        step={SPEED_STEP}
+                        value={maxSpeed}
+                        aria-label="默认播放速度"
+                        style={`--speed-progress: ${speedProgress}%`}
+                        on:input={handleSpeedInput}
+                    />
+                    <div class="mt-1 flex justify-between text-[10px] text-gray-400 dark:text-white/35 tabular-nums">
+                        <span>0.25x</span>
+                        <span>1x</span>
+                        <span>2x</span>
+                        <span>3x</span>
+                        <span>4x</span>
+                        <span>5x</span>
+                        <span>6x</span>
+                    </div>
+                </div>
+                <div class="mt-3 flex items-center justify-between gap-2">
+                    <button
+                        class="rounded-lg bg-black/5 px-2.5 py-1.5 text-[11px] font-medium text-gray-600 transition-colors hover:bg-black/10 dark:bg-white/10 dark:text-white/65 dark:hover:bg-white/15"
+                        on:click={() => selectSpeed(1)}
+                    >
+                        重置为 1x
+                    </button>
+                    <span class="text-right text-[10px] text-gray-500 dark:text-white/40">拖动滑块以 0.01x 精细调速</span>
                 </div>
                 <p class="text-[10px] text-gray-500 dark:text-white/40 mt-3 text-center">
                     按 ` 键在 1x 与选中速度间切换
@@ -140,5 +172,38 @@
     :global(.num-input::-webkit-inner-spin-button) {
         -webkit-appearance: none;
         margin: 0;
+    }
+
+    .speed-slider {
+        width: 100%;
+        height: 6px;
+        appearance: none;
+        border-radius: 999px;
+        outline: none;
+        cursor: grab;
+        background: linear-gradient(to right, #3b82f6 0%, #60a5fa var(--speed-progress), rgba(148, 163, 184, 0.28) var(--speed-progress), rgba(148, 163, 184, 0.28) 100%);
+    }
+
+    .speed-slider:active {
+        cursor: grabbing;
+    }
+
+    .speed-slider::-webkit-slider-thumb {
+        width: 18px;
+        height: 18px;
+        appearance: none;
+        border: 3px solid white;
+        border-radius: 50%;
+        background: #3b82f6;
+        box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
+    }
+
+    .speed-slider::-moz-range-thumb {
+        width: 12px;
+        height: 12px;
+        border: 3px solid white;
+        border-radius: 50%;
+        background: #3b82f6;
+        box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35);
     }
 </style>
