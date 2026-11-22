@@ -16,8 +16,18 @@
     const MIN_SPEED = 0.25;
     const MAX_SPEED = 6.0;
     const SPEED_STEP = 0.01;
+    const SPEED_MARKS = [
+        { value: MIN_SPEED, label: "0.25x", align: "left" },
+        { value: 1, label: "1x", align: "center" },
+        { value: 2, label: "2x", align: "center" },
+        { value: 3, label: "3x", align: "center" },
+        { value: 4, label: "4x", align: "center" },
+        { value: 5, label: "5x", align: "center" },
+        { value: MAX_SPEED, label: "6x", align: "right" },
+    ] as const;
 
     let maxSpeed = 3.0;
+    let speedInput = maxSpeed.toFixed(2);
     let loaded = false;
     const SAVE_DEBOUNCE_MS = 180;
     let saveTimer: number | null = null;
@@ -65,14 +75,75 @@
     }
 
     function selectSpeed(speed: number) {
+        if (!Number.isFinite(speed)) return;
         maxSpeed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed));
+        speedInput = maxSpeed.toFixed(2);
+    }
+
+    function sanitizeSpeedInput(raw: string): string {
+        const cleaned = raw.replace(/[^\d.]/g, "");
+        const dotIndex = cleaned.indexOf(".");
+        if (dotIndex === -1) return cleaned;
+        return (
+            cleaned.slice(0, dotIndex + 1) +
+            cleaned.slice(dotIndex + 1).replace(/\./g, "")
+        );
     }
 
     function handleSpeedInput(event: Event) {
-        selectSpeed(Number((event.currentTarget as HTMLInputElement).value));
+        const input = event.currentTarget as HTMLInputElement;
+        const sanitized = sanitizeSpeedInput(input.value);
+        if (sanitized !== input.value) {
+            input.value = sanitized;
+        }
+        speedInput = sanitized;
+        if (sanitized !== "" && sanitized !== ".") {
+            const speed = Number(sanitized);
+            if (Number.isFinite(speed)) {
+                maxSpeed = Math.min(MAX_SPEED, Math.max(MIN_SPEED, speed));
+            }
+        }
+    }
+
+    function handleSpeedSliderInput(event: Event) {
+        const value = (event.currentTarget as HTMLInputElement).value;
+        selectSpeed(Number(value));
+    }
+
+    function commitSpeedInput() {
+        if (speedInput.trim() === "" || speedInput === ".") {
+            speedInput = maxSpeed.toFixed(2);
+            return;
+        }
+        const speed = Number(speedInput);
+        if (!Number.isFinite(speed)) {
+            speedInput = maxSpeed.toFixed(2);
+            return;
+        }
+        selectSpeed(speed);
+    }
+
+    function handleSpeedInputKeydown(event: KeyboardEvent) {
+        if (event.key === "Enter") {
+            commitSpeedInput();
+            (event.currentTarget as HTMLInputElement).blur();
+            return;
+        }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+            event.preventDefault();
+            const delta = event.key === "ArrowUp" ? SPEED_STEP : -SPEED_STEP;
+            const base =
+                speedInput !== "" && speedInput !== "." && Number.isFinite(Number(speedInput))
+                    ? Number(speedInput)
+                    : maxSpeed;
+            selectSpeed(Number((base + delta).toFixed(2)));
+        }
     }
 
     $: speedProgress = ((maxSpeed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)) * 100;
+    function speedMarkPosition(speed: number) {
+        return ((speed - MIN_SPEED) / (MAX_SPEED - MIN_SPEED)) * 100;
+    }
 </script>
 
 <div class="h-full flex flex-col">
@@ -120,9 +191,20 @@
             <div class="glass-panel rounded-xl overflow-hidden p-3">
                 <div class="flex items-baseline justify-between px-1">
                     <span class="text-[10px] text-gray-500 dark:text-white/45">当前默认倍速</span>
-                    <output class="text-2xl font-semibold tracking-tight text-blue-500 tabular-nums">
-                        {maxSpeed.toFixed(2)}x
-                    </output>
+                    <div class="flex items-center gap-1">
+                        <input
+                            class="num-input w-16 rounded-lg border border-black/10 bg-black/5 px-2 py-1 text-right text-sm font-semibold tabular-nums text-gray-900 outline-none transition-all focus:border-blue-500/50 focus:bg-black/10 dark:border-white/20 dark:bg-white/10 dark:text-white dark:focus:border-blue-400/50 dark:focus:bg-white/20"
+                            type="text"
+                            inputmode="decimal"
+                            value={speedInput}
+                            aria-label="直接输入默认播放速度"
+                            on:input={handleSpeedInput}
+                            on:change={commitSpeedInput}
+                            on:blur={commitSpeedInput}
+                            on:keydown={handleSpeedInputKeydown}
+                        />
+                        <span class="text-sm font-medium text-gray-500 dark:text-white/50">x</span>
+                    </div>
                 </div>
                 <div class="mt-3 px-1">
                     <input
@@ -134,16 +216,14 @@
                         value={maxSpeed}
                         aria-label="默认播放速度"
                         style={`--speed-progress: ${speedProgress}%`}
-                        on:input={handleSpeedInput}
+                        on:input={handleSpeedSliderInput}
                     />
-                    <div class="mt-1 flex justify-between text-[10px] text-gray-400 dark:text-white/35 tabular-nums">
-                        <span>0.25x</span>
-                        <span>1x</span>
-                        <span>2x</span>
-                        <span>3x</span>
-                        <span>4x</span>
-                        <span>5x</span>
-                        <span>6x</span>
+                    <div class="speed-marks mt-1 text-[10px] text-gray-400 dark:text-white/35 tabular-nums">
+                        {#each SPEED_MARKS as mark}
+                            <span
+                                style={`left: ${speedMarkPosition(mark.value)}%; transform: translateX(${mark.align === "left" ? "0" : mark.align === "right" ? "-100%" : "-50%"})`}
+                            >{mark.label}</span>
+                        {/each}
                     </div>
                 </div>
                 <div class="mt-3 flex items-center justify-between gap-2">
@@ -186,6 +266,16 @@
 
     .speed-slider:active {
         cursor: grabbing;
+    }
+
+    .speed-marks {
+        position: relative;
+        height: 14px;
+    }
+
+    .speed-marks span {
+        position: absolute;
+        white-space: nowrap;
     }
 
     .speed-slider::-webkit-slider-thumb {
