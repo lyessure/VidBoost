@@ -14,6 +14,10 @@ import {
 export type H5Config = {
     maxSpeed?: number;
     blockNumKeys?: boolean;
+    autoSpeedEnabled?: boolean;
+    autoSpeedMinBufferSeconds?: number;
+    autoSpeedDropStep?: number;
+    autoSpeedRecoverSeconds?: number;
 };
 
 export type YTConfig = {
@@ -214,7 +218,11 @@ export const DEFAULT_SETTINGS: Settings = {
     },
     h5_config: {
         maxSpeed: 3.0,
-        blockNumKeys: true
+        blockNumKeys: true,
+        autoSpeedEnabled: true,
+        autoSpeedMinBufferSeconds: 6,
+        autoSpeedDropStep: 0.5,
+        autoSpeedRecoverSeconds: 15
     },
     ui_state: { general: true, youtube: true, bilibili: true },
     ap_scope: 'all',
