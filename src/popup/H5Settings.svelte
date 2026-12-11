@@ -29,16 +29,19 @@
 
     const DEFAULT_AUTO_SPEED_ENABLED =
         DEFAULT_SETTINGS.h5_config.autoSpeedEnabled ?? true;
+    const DEFAULT_STARTUP_SLOWDOWN =
+        DEFAULT_SETTINGS.h5_config.autoSpeedStartupSlowdown ?? true;
     const DEFAULT_MIN_BUFFER_SECONDS =
-        DEFAULT_SETTINGS.h5_config.autoSpeedMinBufferSeconds ?? 6;
+        DEFAULT_SETTINGS.h5_config.autoSpeedMinBufferSeconds ?? 8;
     const DEFAULT_DROP_STEP =
         DEFAULT_SETTINGS.h5_config.autoSpeedDropStep ?? 0.5;
     const DEFAULT_RECOVER_SECONDS =
-        DEFAULT_SETTINGS.h5_config.autoSpeedRecoverSeconds ?? 15;
+        DEFAULT_SETTINGS.h5_config.autoSpeedRecoverSeconds ?? 25;
 
     let maxSpeed = 3.0;
     let speedInput = maxSpeed.toFixed(2);
     let autoSpeedEnabled = DEFAULT_AUTO_SPEED_ENABLED;
+    let autoSpeedStartupSlowdown = DEFAULT_STARTUP_SLOWDOWN;
     let autoSpeedMinBufferSeconds = DEFAULT_MIN_BUFFER_SECONDS;
     let autoSpeedDropStep = DEFAULT_DROP_STEP;
     let autoSpeedRecoverSeconds = DEFAULT_RECOVER_SECONDS;
@@ -67,6 +70,10 @@
                 typeof conf.autoSpeedEnabled === "boolean"
                     ? conf.autoSpeedEnabled
                     : DEFAULT_AUTO_SPEED_ENABLED;
+            autoSpeedStartupSlowdown =
+                typeof conf.autoSpeedStartupSlowdown === "boolean"
+                    ? conf.autoSpeedStartupSlowdown
+                    : DEFAULT_STARTUP_SLOWDOWN;
             autoSpeedMinBufferSeconds = clampInt(
                 conf.autoSpeedMinBufferSeconds ?? DEFAULT_MIN_BUFFER_SECONDS,
                 2,
@@ -96,6 +103,7 @@
                     ...baseH5Config,
                     maxSpeed,
                     autoSpeedEnabled,
+                    autoSpeedStartupSlowdown,
                     autoSpeedMinBufferSeconds,
                     autoSpeedDropStep,
                     autoSpeedRecoverSeconds,
@@ -369,6 +377,37 @@
                 {#if autoSpeedEnabled}
                     <div class="h-[1px] bg-black/5 dark:bg-white/10"></div>
 
+                    <div class="flex items-center justify-between gap-3">
+                        <div>
+                            <div class="text-xs text-gray-800 dark:text-white/85">
+                                起播预缓冲
+                            </div>
+                            <div class="text-[10px] text-gray-500 dark:text-white/40 mt-0.5">
+                                视频刚开始时先降 1x 播放，缓冲充足后自动恢复
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            role="switch"
+                            aria-checked={autoSpeedStartupSlowdown}
+                            aria-label="起播预缓冲"
+                            class={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors ${
+                                autoSpeedStartupSlowdown
+                                    ? "bg-blue-500"
+                                    : "bg-gray-300 dark:bg-white/20"
+                            }`}
+                            on:click={() => (autoSpeedStartupSlowdown = !autoSpeedStartupSlowdown)}
+                        >
+                            <span
+                                class={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition-transform ${
+                                    autoSpeedStartupSlowdown ? "translate-x-4" : "translate-x-1"
+                                }`}
+                            ></span>
+                        </button>
+                    </div>
+
+                    <div class="h-[1px] bg-black/5 dark:bg-white/10"></div>
+
                     <div class="space-y-2.5">
                         <div class="flex items-center justify-between gap-2">
                             <div>
@@ -447,7 +486,7 @@
 
                         <div class="flex items-center justify-between pt-1">
                             <span class="text-[10px] text-gray-500 dark:text-white/40">
-                                默认：6 秒 / 降 0.5x / 等 15 秒
+                                默认：8 秒 / 降 0.5x / 等 25 秒
                             </span>
                             <button
                                 type="button"

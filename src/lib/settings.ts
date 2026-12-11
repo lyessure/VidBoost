@@ -15,6 +15,7 @@ export type H5Config = {
     maxSpeed?: number;
     blockNumKeys?: boolean;
     autoSpeedEnabled?: boolean;
+    autoSpeedStartupSlowdown?: boolean;
     autoSpeedMinBufferSeconds?: number;
     autoSpeedDropStep?: number;
     autoSpeedRecoverSeconds?: number;
@@ -220,9 +221,10 @@ export const DEFAULT_SETTINGS: Settings = {
         maxSpeed: 3.0,
         blockNumKeys: true,
         autoSpeedEnabled: true,
-        autoSpeedMinBufferSeconds: 6,
+        autoSpeedStartupSlowdown: true,
+        autoSpeedMinBufferSeconds: 8,
         autoSpeedDropStep: 0.5,
-        autoSpeedRecoverSeconds: 15
+        autoSpeedRecoverSeconds: 25
     },
     ui_state: { general: true, youtube: true, bilibili: true },
     ap_scope: 'all',
