@@ -1,4 +1,5 @@
 import { InputManager } from '../lib/InputManager';
+import { PlaybackSupply } from '../lib/playbackSupply';
 import { VideoController } from '../lib/VideoController';
 import {
     getVideoTitleSelectorsForHost
@@ -28,21 +29,15 @@ type BufferHistoryEntry = {
 
 const SPEED_BADGE_SELECTOR = '[data-vb-speed-title-badge]';
 const BUFFER_SAMPLE_INTERVAL_MS = 500;
-const BUFFER_DECREASE_RATE_THRESHOLD = 0.08;
-const WARNING_DECREASE_STREAK_THRESHOLD = 2;
-const PROACTIVE_DECREASE_STREAK_THRESHOLD = 3;
-const PROACTIVE_TTE_SECONDS = 5.0;
-const DROP_COOLDOWN_MS = 1000;
-const EMERGENCY_DROP_COOLDOWN_MS = 600;
+const SEEK_GRACE_MS = 1200;
 const VIDEO_INIT_GRACE_MS = 2000;
 const STALL_LOG_COOLDOWN_MS = 1500;
 const MAX_BUFFER_HISTORY = 24;
 const METADATA_RELOAD_GRACE_MS = 3000;
 const MAX_METADATA_RELOAD_GUARD_RETRIES = 6;
-const STARTUP_SLOWDOWN_DELTA = 1.0;
-const STARTUP_WARMUP_STABLE_SECONDS = 2.0;
+const STARTUP_WARMUP_STABLE_SECONDS = 1;
+const STARTUP_RATE_STEP = 0.5;
 const MIN_AUTO_SPEED = 1.0;
-const MAX_RECOVER_STEP = 0.2;
 const MIN_BACKOFF_WINDOW_SECONDS = 45;
 const BUFFER_RANGE_GAP_TOLERANCE_SECONDS = 0.5;
 const RATE_EPSILON = 0.01;
@@ -67,12 +62,19 @@ export class H5Enhancer implements Feature {
     private readonly boundHandleVideoWaiting = this.handleVideoWaiting.bind(this);
     private readonly boundHandleVideoSeeking = this.handleVideoSeeking.bind(this);
 
+    private readonly boundHandleVideoSeeked = () => {
+        this.resetBufferMonitorState();
+        this.seekGraceUntil = Date.now() + SEEK_GRACE_MS;
+    };
+
     private bufferMonitorTimer: number | null = null;
     private prevBufferAhead: number | null = null;
     private lastSampleAt = 0;
-    private decreaseStreak = 0;
+    private sampleInterval = BUFFER_SAMPLE_INTERVAL_MS;
+    private seekGraceUntil = 0;
+    private samples: { at: number; end: number }[] = [];
+    private recoveryWait = 0;
     private healthySeconds = 0;
-    private healthyWindowStartBuffer: number | null = null;
     private lastDropAt = 0;
     private lastStallLogAt = 0;
     private lastRecoverAt = 0;
@@ -90,6 +92,8 @@ export class H5Enhancer implements Feature {
     private metadataReloadGuardRetries = 0;
     private lastInternalSpeedAt = 0;
     private bufferHistory: BufferHistoryEntry[] = [];
+    private supplyModel = new PlaybackSupply();
+    private displayedSupply: number | null = null;
 
     private config: H5Config = {
         maxSpeed: DEFAULT_SETTINGS.h5_config.maxSpeed ?? 3.0,
@@ -222,7 +226,9 @@ export class H5Enhancer implements Feature {
         this.activeVideo?.removeEventListener('loadedmetadata', this.boundApplyDefaultSpeed);
         this.activeVideo?.removeEventListener('waiting', this.boundHandleVideoWaiting);
         this.activeVideo?.removeEventListener('seeking', this.boundHandleVideoSeeking);
+        this.activeVideo?.removeEventListener('seeked', this.boundHandleVideoSeeked);
         this.activeVideo = video;
+        this.seekGraceUntil = 0;
         this.videoAttachedAt = video ? Date.now() : 0;
 
         const isSamePageSlowed =
@@ -237,15 +243,14 @@ export class H5Enhancer implements Feature {
             this.bufferHistory = [];
             this.resetBufferMonitorState(true);
         } else {
-            this.prevBufferAhead = null;
-            this.lastSampleAt = 0;
-            this.decreaseStreak = 0;
+            this.resetBufferMonitorState();
         }
 
         this.activeVideo?.addEventListener('ratechange', this.boundHandleRateChange);
         this.activeVideo?.addEventListener('loadedmetadata', this.boundApplyDefaultSpeed);
         this.activeVideo?.addEventListener('waiting', this.boundHandleVideoWaiting);
         this.activeVideo?.addEventListener('seeking', this.boundHandleVideoSeeking);
+        this.activeVideo?.addEventListener('seeked', this.boundHandleVideoSeeked);
 
         if (this.activeVideo?.readyState) {
             if (isSamePageSlowed && this.autoSlowedRate !== null) {
@@ -266,9 +271,8 @@ export class H5Enhancer implements Feature {
         this.metadataReloadGuardRetries = 0;
         // Same-video quality switches can re-fire loadedmetadata; keep auto-slowed speed instead of jumping back to maxSpeed.
         if (this.autoAdjusted && this.autoSlowedRate !== null && this.isSameVideoContext(video)) {
-            this.prevBufferAhead = null;
-            this.lastSampleAt = 0;
-            this.decreaseStreak = 0;
+            this.supplyModel.reset();
+            this.resetBufferMonitorState();
             if (Math.abs(video.playbackRate - this.autoSlowedRate) > RATE_EPSILON) {
                 this.applySpeed(this.autoSlowedRate, true, video);
             }
@@ -278,6 +282,9 @@ export class H5Enhancer implements Feature {
     }
 
     private getStartupTargetBufferSeconds(): number {
+        if (this.supplyModel.capacity !== null) {
+            return this.supplyModel.safeBuffer(this.config.maxSpeed, this.config.autoSpeedMinBufferSeconds);
+        }
         const minBuffer = this.config.autoSpeedMinBufferSeconds;
         const extraMargin = Math.min(6, Math.max(3, minBuffer * 0.4));
         return Math.max(minBuffer + extraMargin, this.config.maxSpeed * 4.0);
@@ -285,6 +292,7 @@ export class H5Enhancer implements Feature {
 
     private applyDefaultSpeed(video: HTMLVideoElement) {
         if (!this.enabled) return;
+        this.supplyModel.reset();
         this.lastMetadataReloadAt = Date.now();
         this.metadataReloadGuardRetries = 0;
         this.lastAppliedPageUrl = window.location.href;
@@ -292,22 +300,14 @@ export class H5Enhancer implements Feature {
             Number.isFinite(video.duration) && video.duration > 0 ? video.duration : null;
 
         const bufferAhead = this.getBufferAhead(video);
-        const isBufferedToEnd =
-            Number.isFinite(video.duration) &&
-            video.duration > 0 &&
-            video.currentTime + bufferAhead >= video.duration - 0.5;
+        const isBufferedToEnd = this.isBufferedToEnd(video, bufferAhead);
         const shouldStartupSlowdown =
             this.config.autoSpeedEnabled &&
             this.config.autoSpeedStartupSlowdown &&
             this.config.maxSpeed > MIN_AUTO_SPEED + RATE_EPSILON &&
             !isBufferedToEnd &&
             bufferAhead < this.getStartupTargetBufferSeconds();
-        const initialRate = shouldStartupSlowdown
-            ? Math.max(
-                MIN_AUTO_SPEED,
-                Number((this.config.maxSpeed - STARTUP_SLOWDOWN_DELTA).toFixed(2))
-            )
-            : this.config.maxSpeed;
+        const initialRate = shouldStartupSlowdown ? MIN_AUTO_SPEED : this.config.maxSpeed;
 
         this.lastInternalSpeedAt = Date.now();
         this.applyingInternalSpeed = true;
@@ -539,31 +539,30 @@ export class H5Enhancer implements Feature {
                 ? `${cdn.countryName} (${cdn.countryCode})`
                 : '获取中';
 
-        const requiredHealthySeconds = Math.min(
-            180,
-            this.config.autoSpeedRecoverSeconds * this.recoverBackoffMultiplier
-        );
-        const displayedHealthySeconds = Math.floor(this.healthySeconds);
-        const startupTargetBuffer = this.getStartupTargetBufferSeconds();
-        const autoSpeedStatus = !this.config.autoSpeedEnabled
-            ? '未开启'
-            : this.autoAdjusted
-                ? this.startupWarmupActive && video
-                    ? `起播预缓冲 ${rate.toFixed(2)}x (${this.getBufferAhead(video).toFixed(1)}/${startupTargetBuffer.toFixed(0)}s)`
-                    : displayedHealthySeconds > 0
-                        ? `已降至 ${rate.toFixed(2)}x (回升 ${displayedHealthySeconds}/${requiredHealthySeconds}s)`
-                        : `已降至 ${rate.toFixed(2)}x`
-                : video
-                    ? `监控中 (${this.getBufferAhead(video).toFixed(1)}s)`
-                    : '监控中';
-
         const entries: Array<[string, string]> = [
-            ['当前倍速', `${rate.toFixed(2)}x`],
-            ['默认倍速', `${this.config.maxSpeed.toFixed(2)}x`],
-            ['卡顿降速', autoSpeedStatus],
-            ['播放状态', video?.paused ? '已暂停' : '播放中'],
-            ['CDN 国家', cdnCountry]
+            ['当前 / 默认倍速', `${rate.toFixed(2)}x / ${this.config.maxSpeed.toFixed(2)}x`]
         ];
+        const status = video?.paused ? '已暂停' : '播放中';
+        if (video && this.config.autoSpeedEnabled) {
+            const ahead = this.getBufferAhead(video);
+            const full = this.isBufferedToEnd(video, ahead);
+            const progress = Math.floor(this.healthySeconds);
+            const adjustment = this.startupWarmupActive ? '起播预缓冲'
+                : progress > 0 ? `回升计时 ${progress}/${this.recoveryWait} 秒`
+                : this.autoAdjusted ? '已自动降速' : '监控中';
+            entries.push(['播放状态', full ? `${status} · 已缓冲至结尾` : `${status} · ${adjustment}`]);
+            if (!full) {
+                const safe = this.supplyModel.safeBuffer(rate, this.config.autoSpeedMinBufferSeconds);
+                entries.push(['缓冲 / 安全值', `${ahead.toFixed(1)} / ${safe.toFixed(1)} 秒`]);
+                if (!video.paused) {
+                    entries.push(['预计可支撑', this.displayedSupply === null
+                        ? '采样中' : `约 ${this.displayedSupply.toFixed(2)}x`]);
+                }
+            }
+        } else {
+            entries.push(['播放状态', `${status} · 自动降速关闭`]);
+        }
+        entries.push(['CDN 国家', cdnCountry]);
 
         if (subtitle.loading) {
             return [...entries, ['字幕可用性', '正在检测字幕']];
@@ -663,12 +662,16 @@ export class H5Enhancer implements Feature {
 
     // --- Adaptive buffer-based speed control ---
 
-    private syncBufferMonitor() {
+    private syncBufferMonitor(interval = BUFFER_SAMPLE_INTERVAL_MS) {
+        if (interval !== this.sampleInterval) {
+            this.stopBufferMonitor();
+            this.sampleInterval = interval;
+        }
         if (this.enabled && this.config.autoSpeedEnabled && this.activeVideo) {
             if (this.bufferMonitorTimer === null) {
                 this.bufferMonitorTimer = window.setInterval(
                     () => this.sampleBufferAndAdjustSpeed(),
-                    BUFFER_SAMPLE_INTERVAL_MS
+                    interval
                 );
             }
             return;
@@ -684,16 +687,19 @@ export class H5Enhancer implements Feature {
     }
 
     private resetBufferMonitorState(clearAutoAdjusted = false) {
+        this.displayedSupply = null;
+        if (clearAutoAdjusted) this.supplyModel.reset();
+        else this.supplyModel.interrupt();
         this.prevBufferAhead = null;
         this.lastSampleAt = 0;
-        this.decreaseStreak = 0;
+        this.samples = [];
         this.healthySeconds = 0;
-        this.healthyWindowStartBuffer = null;
+        this.startupWarmupStableSeconds = 0;
         if (clearAutoAdjusted) {
+            this.lastDropAt = 0;
             this.autoAdjusted = false;
             this.autoSlowedRate = null;
             this.startupWarmupActive = false;
-            this.startupWarmupStableSeconds = 0;
             this.lastRecoverAt = 0;
             this.consecutiveCleanRecoveries = 0;
             this.recoverBackoffMultiplier = 1;
@@ -701,12 +707,8 @@ export class H5Enhancer implements Feature {
     }
 
     private handleVideoSeeking() {
-        this.prevBufferAhead = null;
-        this.lastSampleAt = 0;
-        this.decreaseStreak = 0;
-        this.healthySeconds = 0;
-        this.healthyWindowStartBuffer = null;
-        this.startupWarmupStableSeconds = 0;
+        this.supplyModel.reset();
+        this.resetBufferMonitorState();
     }
 
     private recordBufferHistory(
@@ -747,14 +749,10 @@ export class H5Enhancer implements Feature {
 
         const currentRate = Number(video.playbackRate.toFixed(2));
         const bufferAhead = metrics?.bufferAhead ?? this.getBufferAhead(video);
-        const effectiveMinBuffer = metrics?.effectiveMinBuffer ?? Math.max(
-            this.config.autoSpeedMinBufferSeconds,
-            currentRate * 4.0
+        const effectiveMinBuffer = metrics?.effectiveMinBuffer ?? this.supplyModel.safeBuffer(
+            currentRate, this.config.autoSpeedMinBufferSeconds
         );
-        const criticalBuffer = metrics?.criticalBuffer ?? Math.max(
-            2.5,
-            Math.min(effectiveMinBuffer * 0.6, currentRate * 2.0)
-        );
+        const criticalBuffer = metrics?.criticalBuffer ?? currentRate * 2;
         const timeToEmptySec =
             metrics?.timeToEmptySec !== undefined && Number.isFinite(metrics.timeToEmptySec)
                 ? Number(metrics.timeToEmptySec.toFixed(2))
@@ -782,7 +780,7 @@ export class H5Enhancer implements Feature {
             currentTime: Number(video.currentTime.toFixed(2)),
             effectiveMinBuffer: Number(effectiveMinBuffer.toFixed(2)),
             criticalBuffer: Number(criticalBuffer.toFixed(2)),
-            decreaseStreak: this.decreaseStreak,
+            sampleInterval: this.sampleInterval,
             startupWarmupActive: this.startupWarmupActive,
             recoverBackoffMultiplier: this.recoverBackoffMultiplier,
             sinceAttachedMs: this.videoAttachedAt > 0 ? now - this.videoAttachedAt : null,
@@ -802,13 +800,20 @@ export class H5Enhancer implements Feature {
         if (!this.enabled || !this.config.autoSpeedEnabled || !video) return;
         if (video.paused || video.ended || video.seeking) return;
         if (video.readyState >= 3 && this.getBufferAhead(video) >= 1.5) return;
-        if (Date.now() - this.videoAttachedAt < VIDEO_INIT_GRACE_MS) {
+        if (Date.now() < this.seekGraceUntil || Date.now() - this.videoAttachedAt < VIDEO_INIT_GRACE_MS) {
             this.logStallDiagnostics('waiting', video, 'init-grace');
             return;
         }
 
         this.healthySeconds = 0;
-        this.healthyWindowStartBuffer = null;
+        this.startupWarmupStableSeconds = 0;
+        if (this.isBufferedToEnd(video, this.getBufferAhead(video))) {
+            if (!this.startupWarmupActive) {
+                this.restoreFullSpeed(video);
+            }
+            return;
+        }
+        if (this.getBufferAhead(video) < 1.5) this.supplyModel.recordStall();
         if (video.playbackRate <= MIN_AUTO_SPEED + RATE_EPSILON) {
             this.logStallDiagnostics('waiting', video, 'at-min-speed');
             this.refreshPlaybackInfoPopover();
@@ -816,7 +821,7 @@ export class H5Enhancer implements Feature {
         }
 
         const prevRate = Number(video.playbackRate.toFixed(2));
-        const dropped = this.tryDropSpeed(video, true);
+        const dropped = this.tryDropSpeed(video, MIN_AUTO_SPEED, 0);
         this.logStallDiagnostics('waiting', video, dropped ? 'drop' : 'cooldown', { prevRate });
     }
 
@@ -850,207 +855,202 @@ export class H5Enhancer implements Feature {
         return 0;
     }
 
+    private isBufferedToEnd(video: HTMLVideoElement, ahead: number) {
+        return ahead > 0 && Number.isFinite(video.duration) && video.duration > 0 &&
+            video.currentTime + ahead >= video.duration - 0.5;
+    }
+
+    private restoreFullSpeed(video: HTMLVideoElement) {
+        if (!this.autoAdjusted) return;
+        this.resetBufferMonitorState(true);
+        this.applySpeed(this.config.maxSpeed, true, video);
+    }
+
+    // The buffered endpoint advances by the amount downloaded, even across rate changes.
+    private measureSupply(now: number, end: number) {
+        const samples = this.samples;
+        if (samples.length && end < samples[samples.length - 1].end - 0.5) {
+            samples.length = 0;
+            this.supplyModel.reset();
+        }
+        samples.push({ at: now, end });
+        while (samples.length > 1 && samples[1].at <= now - 12000) samples.shift();
+        const supply = (seconds: number) => {
+            for (let i = samples.length - 2; i >= 0; i--) {
+                const elapsed = (now - samples[i].at) / 1000;
+                if (elapsed >= seconds) return Math.max(0, (end - samples[i].end) / elapsed);
+            }
+            return null;
+        };
+        return { short: supply(1), stalled: (supply(2) ?? Infinity) < 0.1, medium: supply(5), long: supply(12) };
+    }
+
     private sampleBufferAndAdjustSpeed() {
         const video = this.activeVideo;
         if (!this.enabled || !this.config.autoSpeedEnabled || !video) return;
-        if (video.paused || video.ended || video.seeking) {
-            this.prevBufferAhead = null;
-            this.lastSampleAt = 0;
-            this.decreaseStreak = 0;
-            this.refreshPlaybackInfoPopover();
-            return;
-        }
         const now = Date.now();
-        if (now - this.videoAttachedAt < VIDEO_INIT_GRACE_MS) return;
-
-        const bufferAhead = this.getBufferAhead(video);
-        const prev = this.prevBufferAhead;
-        const prevSampleAt = this.lastSampleAt;
-        this.prevBufferAhead = bufferAhead;
-        this.lastSampleAt = now;
-
-        const dtSec = prevSampleAt > 0 ? (now - prevSampleAt) / 1000 : BUFFER_SAMPLE_INTERVAL_MS / 1000;
-        if (prev === null || dtSec < 0.1 || dtSec > 3.0) {
-            this.decreaseStreak = 0;
+        if (video.paused || video.ended || video.seeking || now < this.seekGraceUntil) {
+            this.resetBufferMonitorState();
+            this.syncBufferMonitor();
             this.refreshPlaybackInfoPopover();
             return;
         }
 
-        const minBuffer = this.config.autoSpeedMinBufferSeconds;
-        const currentRate = video.playbackRate;
-        // Scale warning buffer by playback speed so high speeds (e.g. 3x) keep at least ~4s of real-time runway.
-        const effectiveMinBuffer = Math.max(minBuffer, currentRate * 4.0);
-        const criticalBuffer = Math.max(2.5, Math.min(effectiveMinBuffer * 0.6, currentRate * 2.0));
-        const drainRate = (prev - bufferAhead) / dtSec;
-        const isDraining = drainRate > BUFFER_DECREASE_RATE_THRESHOLD;
-        const timeToEmptySec = isDraining ? bufferAhead / drainRate : Number.POSITIVE_INFINITY;
-        this.recordBufferHistory('sample', video, bufferAhead, drainRate);
-
-        if (isDraining) {
-            this.decreaseStreak += 1;
-        } else {
-            this.decreaseStreak = 0;
-        }
-
-        const isBufferedToEnd =
-            Number.isFinite(video.duration) &&
-            video.duration > 0 &&
-            video.currentTime + bufferAhead >= video.duration - 0.5;
-
-        if (currentRate > MIN_AUTO_SPEED + RATE_EPSILON && !isBufferedToEnd) {
-            const isCritical =
-                (bufferAhead <= criticalBuffer && isDraining) ||
-                (bufferAhead < 1.5 && video.readyState < 4) ||
-                (timeToEmptySec <= 2.5 && isDraining);
-            const isWarningDrain =
-                bufferAhead < effectiveMinBuffer &&
-                this.decreaseStreak >= WARNING_DECREASE_STREAK_THRESHOLD;
-            const isProactiveDrain =
-                timeToEmptySec <= PROACTIVE_TTE_SECONDS &&
-                this.decreaseStreak >= PROACTIVE_DECREASE_STREAK_THRESHOLD;
-            const isSevereDrain =
-                drainRate >= currentRate * 0.65 || timeToEmptySec <= 3.0;
-
-            if (isCritical) {
-                this.healthySeconds = 0;
-                this.healthyWindowStartBuffer = null;
-                const prevRate = Number(video.playbackRate.toFixed(2));
-                const dropped = this.tryDropSpeed(video, true);
-                if (bufferAhead < 1.5 && video.readyState < 4) {
-                    this.logStallDiagnostics('buffer-starve', video, dropped ? 'drop' : 'cooldown', {
-                        prevRate,
-                        bufferAhead,
-                        drainRate,
-                        timeToEmptySec,
-                        effectiveMinBuffer,
-                        criticalBuffer
-                    });
-                }
-                if (!dropped) {
-                    this.refreshPlaybackInfoPopover();
-                }
-                return;
-            }
-            if (isWarningDrain || isProactiveDrain) {
-                this.healthySeconds = 0;
-                this.healthyWindowStartBuffer = null;
-                if (!this.tryDropSpeed(video, isSevereDrain)) {
-                    this.refreshPlaybackInfoPopover();
-                }
-                return;
-            }
-        } else if (!isBufferedToEnd && bufferAhead < 1.5 && video.readyState < 4) {
-            this.logStallDiagnostics('buffer-starve', video, 'at-min-speed', {
-                bufferAhead,
-                drainRate,
-                timeToEmptySec,
-                effectiveMinBuffer,
-                criticalBuffer
-            });
-        }
-
-        // Finish startup warmup once enough buffer has accumulated and stabilized.
-        if (this.startupWarmupActive) {
-            const startupTargetBuffer = this.getStartupTargetBufferSeconds();
-            if (isBufferedToEnd || (bufferAhead >= startupTargetBuffer && !isDraining)) {
-                this.startupWarmupStableSeconds += dtSec;
-                if (isBufferedToEnd || this.startupWarmupStableSeconds >= STARTUP_WARMUP_STABLE_SECONDS) {
-                    this.resetBufferMonitorState(true);
-                    this.applySpeed(this.config.maxSpeed, true, video);
-                    return;
-                }
-            } else if (bufferAhead < startupTargetBuffer) {
-                this.startupWarmupStableSeconds = 0;
-            }
-            this.refreshPlaybackInfoPopover();
-            return;
-        }
-
-        // Conservatively recover toward target maxSpeed only when buffer has ample headroom and is not draining.
-        if (this.autoAdjusted && currentRate < this.config.maxSpeed - RATE_EPSILON) {
-            const recoverStep = Math.min(MAX_RECOVER_STEP, this.config.autoSpeedDropStep);
-            const nextRate = Math.min(
-                this.config.maxSpeed,
-                Number((currentRate + recoverStep).toFixed(2))
-            );
-            const extraMargin = Math.min(6, Math.max(3, minBuffer * 0.4));
-            const recoverBufferThreshold = Math.max(
-                minBuffer + extraMargin,
-                nextRate * 5.0
-            );
-
-            if (isBufferedToEnd || bufferAhead >= recoverBufferThreshold) {
-                if (this.healthyWindowStartBuffer === null) {
-                    this.healthyWindowStartBuffer = bufferAhead;
-                }
-                const allowedOscillation = Math.max(3.0, currentRate * 2.0);
-                const netDrained =
-                    !isBufferedToEnd &&
-                    bufferAhead < this.healthyWindowStartBuffer - allowedOscillation;
-
-                if (netDrained) {
-                    this.healthySeconds = 0;
-                    this.healthyWindowStartBuffer = bufferAhead;
-                } else {
-                    this.healthySeconds += dtSec;
-                    const requiredHealthySeconds = Math.min(
-                        180,
-                        this.config.autoSpeedRecoverSeconds * this.recoverBackoffMultiplier
-                    );
-                    if (this.healthySeconds >= requiredHealthySeconds) {
-                        this.tryRecoverSpeed(video);
-                        return;
-                    }
+        const ahead = this.getBufferAhead(video);
+        if (this.isBufferedToEnd(video, ahead)) {
+            if (this.startupWarmupActive) {
+                const dt = this.lastSampleAt ? Math.min(3, Math.max(0, (now - this.lastSampleAt) / 1000)) : 0;
+                this.lastSampleAt = now;
+                this.startupWarmupStableSeconds += dt;
+                if (this.startupWarmupStableSeconds >= STARTUP_WARMUP_STABLE_SECONDS) {
+                    const max = this.config.maxSpeed;
+                    const next = Math.min(max, Number((video.playbackRate + STARTUP_RATE_STEP).toFixed(2)));
+                    this.startupWarmupStableSeconds = 0;
+                    this.startupWarmupActive = next < max - RATE_EPSILON;
+                    this.tryRecoverSpeed(video, next);
                 }
             } else {
-                this.healthySeconds = 0;
-                this.healthyWindowStartBuffer = null;
+                this.restoreFullSpeed(video);
             }
-        } else {
-            this.healthySeconds = 0;
-            this.healthyWindowStartBuffer = null;
+            this.syncBufferMonitor();
+            this.refreshPlaybackInfoPopover();
+            return;
+        }
+        if (this.lastRecoverAt && now - this.lastRecoverAt >= this.backoffWindowMs) {
+            this.lastRecoverAt = 0;
+            this.recoverBackoffMultiplier = 1;
+            this.consecutiveCleanRecoveries = 0;
+        }
+        const rate = video.playbackRate;
+        const runway = ahead / rate;
+        this.syncBufferMonitor(runway < 2 ? 100 : runway < 5 ? 200 : runway < 10 ? 300 : 500);
+        const elapsed = (now - this.lastSampleAt) / 1000;
+        if (elapsed > 3 || elapsed <= 0) this.resetBufferMonitorState();
+        const dt = this.lastSampleAt ? elapsed : 0;
+        const drain = dt && this.prevBufferAhead !== null ? (this.prevBufferAhead - ahead) / dt : 0;
+        this.lastSampleAt = now;
+        this.prevBufferAhead = ahead;
+        const { short, stalled, medium, long } = this.measureSupply(now, video.currentTime + ahead);
+        this.recordBufferHistory('sample', video, ahead, drain);
+        if (now - this.videoAttachedAt < VIDEO_INIT_GRACE_MS && video.currentTime === 0) return;
+
+        // Never wait for a trend window or a cooldown when starvation is imminent.
+        const starving = ahead < 1.5 && video.readyState < 4;
+        const emergency = starving || (runway <= 2 && drain > 0.08);
+        const model = this.supplyModel;
+        model.observe(now, video.currentTime + ahead, runway, dt, rate);
+        const minimum = this.config.autoSpeedMinBufferSeconds;
+        const warning = model.safeBuffer(rate, minimum);
+        const trend = medium === null ? null : long === null ? medium : (medium + long) / 2;
+        const supply = model.capacity === null || model.overdue ? trend : model.capacity;
+        this.displayedSupply = supply;
+        const max = this.config.maxSpeed;
+        const refillSeconds = Math.max(5, model.p95 * 2);
+        const reserveGap = Math.max(0, warning - ahead - rate * model.elapsedGap(now));
+        const sustainable = (supply ?? rate) - reserveGap / refillSeconds;
+        const suggested = Math.max(MIN_AUTO_SPEED, Math.min(max, sustainable));
+        const falling = drain > 0.08 && short !== null && short < rate - 0.08;
+        const deficit = supply !== null && supply < rate - 0.08;
+        const rebuild = model.capacity !== null && reserveGap > rate * 0.5 && suggested < rate - 0.08;
+        const urgent = runway <= 3 && drain > 0.08;
+        const warningDrain = falling && (
+            rebuild ||
+            (ahead <= warning && deficit && (short >= 0.1 || model.overdue || model.capacity !== null)) ||
+            (runway <= 5 && stalled && model.overdue && (deficit || runway <= 4))
+        );
+
+        if (rate > MIN_AUTO_SPEED + RATE_EPSILON && (emergency || urgent || warningDrain)) {
+            const step = this.config.autoSpeedDropStep;
+            const target = emergency ? MIN_AUTO_SPEED
+                : urgent ? Math.min(rate - step, ahead / 6)
+                : runway <= 4 && model.overdue && short !== null && short < 0.1 ? rate - 2 * step
+                : model.capacity !== null && (deficit || rebuild) ? suggested
+                : deficit && supply !== null ? Math.max(rate - step, supply * 0.92)
+                : rate - step;
+            const dropped = this.tryDropSpeed(video, target, emergency ? 0 : urgent ? 200 : runway <= 4 ? 500 : 1000);
+            if (starving) {
+                this.logStallDiagnostics('buffer-starve', video, dropped ? 'drop' : 'cooldown', {
+                    prevRate: rate, bufferAhead: ahead, drainRate: drain, timeToEmptySec: runway
+                });
+            }
+            this.refreshPlaybackInfoPopover();
+            return;
+        }
+        if (starving) this.logStallDiagnostics('buffer-starve', video, 'at-min-speed');
+
+        if (this.startupWarmupActive) {
+            // Step up gradually so startup never jumps straight from 1x to maxSpeed.
+            const capacity = supply ?? short ?? 0;
+            const next = Math.min(max, Number((rate + STARTUP_RATE_STEP).toFixed(2)));
+            const isFinalStep = next >= max - RATE_EPSILON;
+            const fullSpeedReady = ahead >= this.getStartupTargetBufferSeconds() &&
+                (capacity >= max || ahead >= max * 10);
+            const stepReady = !model.overdue && capacity >= next &&
+                ahead >= model.safeBuffer(next, minimum);
+            const ready = !starving && video.readyState >= 3 && (
+                fullSpeedReady || (!isFinalStep && stepReady)
+            );
+            this.startupWarmupStableSeconds = ready ? this.startupWarmupStableSeconds + dt : 0;
+            if (this.startupWarmupStableSeconds >= STARTUP_WARMUP_STABLE_SECONDS) {
+                this.startupWarmupStableSeconds = 0;
+                this.startupWarmupActive = !isFinalStep;
+                this.tryRecoverSpeed(video, next);
+                return;
+            }
+            // Fall back to gradual recovery if the connection cannot sustain max speed.
+            if (long !== null && !ready) this.startupWarmupActive = false;
         }
 
+        if (this.autoAdjusted && !this.startupWarmupActive && rate < max - RATE_EPSILON) {
+            const fast = runway >= 10 && medium !== null && medium >= max;
+            const growing = supply !== null && supply >= rate + 0.2;
+            const step = Math.min(this.config.autoSpeedDropStep, fast ? 0.5 : growing ? 0.2 : 0.1);
+            const next = Math.min(max, Number((rate + step).toFixed(2)));
+            const recoveryBuffer = model.capacity === null
+                ? Math.max(minimum + Math.min(6, Math.max(3, minimum * 0.4)), next * 5)
+                : model.safeBuffer(next, minimum) + next;
+            const healthy = ahead >= recoveryBuffer && (runway >= 10 ||
+                (!model.overdue && supply !== null && supply >= next - RATE_EPSILON));
+            this.healthySeconds = healthy ? this.healthySeconds + dt : 0;
+            const factor = fast ? 0.2 : growing ? 0.4 : 1;
+            this.recoveryWait = Math.min(180, Math.max(3, Math.ceil(
+                this.config.autoSpeedRecoverSeconds * factor * this.recoverBackoffMultiplier
+            )));
+            if (this.healthySeconds >= this.recoveryWait) {
+                this.tryRecoverSpeed(video, next);
+                return;
+            }
+        }
         this.refreshPlaybackInfoPopover();
     }
 
-    private tryDropSpeed(video: HTMLVideoElement, isEmergency = false): boolean {
+    private get backoffWindowMs() {
+        return Math.max(this.config.autoSpeedRecoverSeconds * 2, MIN_BACKOFF_WINDOW_SECONDS) * 1000;
+    }
+
+    private tryDropSpeed(video: HTMLVideoElement, target: number, cooldownMs: number): boolean {
         const now = Date.now();
-        const cooldownMs = isEmergency ? EMERGENCY_DROP_COOLDOWN_MS : DROP_COOLDOWN_MS;
+        this.healthySeconds = 0;
+        this.startupWarmupStableSeconds = 0;
         if (now - this.lastDropAt < cooldownMs) return false;
+        const nextRate = Math.max(MIN_AUTO_SPEED, Number(target.toFixed(2)));
+        if (nextRate >= video.playbackRate - RATE_EPSILON) return false;
 
-        const currentRate = video.playbackRate;
-        if (currentRate <= MIN_AUTO_SPEED + RATE_EPSILON) return false;
-
-        const dropStep = isEmergency
-            ? Number((this.config.autoSpeedDropStep * 2).toFixed(2))
-            : this.config.autoSpeedDropStep;
-        const nextRate = Math.max(
-            MIN_AUTO_SPEED,
-            Number((currentRate - dropStep).toFixed(2))
-        );
-        if (nextRate >= currentRate - RATE_EPSILON) return false;
-
-        const backoffWindowMs = Math.max(
-            this.config.autoSpeedRecoverSeconds * 2,
-            MIN_BACKOFF_WINDOW_SECONDS
-        ) * 1000;
-        if (this.lastRecoverAt > 0 && now - this.lastRecoverAt < backoffWindowMs) {
+        if (this.lastRecoverAt > 0 && now - this.lastRecoverAt < this.backoffWindowMs) {
             this.recoverBackoffMultiplier = Math.min(4, this.recoverBackoffMultiplier * 2);
         }
 
+        // Only the first drop after a recovery counts as a failed recovery.
+        this.lastRecoverAt = 0;
         this.lastDropAt = now;
         this.autoAdjusted = true;
         this.autoSlowedRate = nextRate;
         this.startupWarmupActive = false;
         this.startupWarmupStableSeconds = 0;
-        this.decreaseStreak = 0;
-        this.healthySeconds = 0;
-        this.healthyWindowStartBuffer = null;
         this.consecutiveCleanRecoveries = 0;
         this.applySpeed(nextRate, true, video);
         this.recordBufferHistory(
-            isEmergency ? 'drop-emergency' : 'drop',
+            cooldownMs === 0 ? 'drop-emergency' : 'drop',
             video,
             this.getBufferAhead(video),
             null
@@ -1058,33 +1058,15 @@ export class H5Enhancer implements Feature {
         return true;
     }
 
-    private tryRecoverSpeed(video: HTMLVideoElement) {
-        const currentRate = video.playbackRate;
-        const targetRate = this.config.maxSpeed;
-        if (currentRate >= targetRate - RATE_EPSILON) {
-            this.resetBufferMonitorState(true);
-            this.syncSpeedTitleBadge();
-            this.refreshPlaybackInfoPopover();
-            return;
-        }
-
-        const recoverStep = Math.min(MAX_RECOVER_STEP, this.config.autoSpeedDropStep);
-        const nextRate = Math.min(
-            targetRate,
-            Number((currentRate + recoverStep).toFixed(2))
-        );
+    private tryRecoverSpeed(video: HTMLVideoElement, nextRate: number) {
         this.healthySeconds = 0;
-        this.healthyWindowStartBuffer = null;
-        if (nextRate >= targetRate - RATE_EPSILON) {
-            this.resetBufferMonitorState(true);
-        } else {
-            this.autoSlowedRate = nextRate;
-            this.lastRecoverAt = Date.now();
-            this.consecutiveCleanRecoveries += 1;
-            if (this.recoverBackoffMultiplier > 1 && this.consecutiveCleanRecoveries >= 2) {
-                this.recoverBackoffMultiplier = Math.max(1, Math.floor(this.recoverBackoffMultiplier / 2));
-                this.consecutiveCleanRecoveries = 0;
-            }
+        this.autoAdjusted = nextRate < this.config.maxSpeed - RATE_EPSILON;
+        this.autoSlowedRate = this.autoAdjusted ? nextRate : null;
+        this.lastRecoverAt = Date.now();
+        this.consecutiveCleanRecoveries += 1;
+        if (this.consecutiveCleanRecoveries >= 2) {
+            this.recoverBackoffMultiplier = Math.max(1, this.recoverBackoffMultiplier / 2);
+            this.consecutiveCleanRecoveries = 0;
         }
         this.applySpeed(nextRate, true, video);
         this.recordBufferHistory('recover', video, this.getBufferAhead(video), null);

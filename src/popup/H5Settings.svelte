@@ -383,7 +383,7 @@
                                 起播预缓冲
                             </div>
                             <div class="text-[10px] text-gray-500 dark:text-white/40 mt-0.5">
-                                视频刚开始时先降 1x 播放，缓冲充足后自动恢复
+                                缓冲不足时从 1x 起播，按缓冲和下载情况自动提速
                             </div>
                         </div>
                         <button
@@ -415,7 +415,7 @@
                                     缓冲警戒阈值
                                 </div>
                                 <div class="text-[10px] text-gray-500 dark:text-white/40">
-                                    低于此值且持续减少时触发降速
+                                    样本不足时使用，之后按补充间隔和速度动态计算
                                 </div>
                             </div>
                             <div class="flex items-center gap-1">
@@ -440,7 +440,7 @@
                                     每次降速幅度
                                 </div>
                                 <div class="text-[10px] text-gray-500 dark:text-white/40">
-                                    单次降低的倍速步长
+                                    常规降速步长，紧急时可直接降至 1x
                                 </div>
                             </div>
                             <div class="flex items-center gap-1">
@@ -465,7 +465,7 @@
                                     健康恢复等待
                                 </div>
                                 <div class="text-[10px] text-gray-500 dark:text-white/40">
-                                    缓冲充足且稳定后开始回升
+                                    基础等待时间，缓冲增长快时提前回升，反复卡顿时延长
                                 </div>
                             </div>
                             <div class="flex items-center gap-1">
